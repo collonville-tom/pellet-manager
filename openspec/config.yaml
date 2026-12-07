@@ -1,0 +1,53 @@
+schema: spec-driven
+
+context: |
+  Domaine & langue :
+  - Application web Django de gestion de stock et de suivi de consommation/pertes de sacs de granulés (pellets).
+  - Rédiger tous les artefacts OpenSpec, les libellés d'interface (UI) et les messages utilisateur en français (`LANGUAGE_CODE = 'fr'`, `TIME_ZONE = 'Europe/Paris'`).
+
+  Contraintes techniques & d'exécution :
+  - Stack : Python 3.11, Django 5.1+, templates Django server-side + Bootstrap 5.3 (CDN) + CSS statique. Pas de toolchain frontend Node/JS.
+  - Double moteur de base de données : PostgreSQL 15 en exécution/Docker, bascule automatique sur SQLite lors de `python manage.py test` (`'test' in sys.argv`). Toute requête ou migration doit rester compatible avec PostgreSQL 15 et SQLite.
+  - Migrations au démarrage : `startContaineur.sh` exécute `makemigrations pellet_mgmt_app` puis `migrate` au lancement du conteneur. Les évolutions de modèles doivent donc rester non-interactives (valeurs par défaut ou migrations explicites versionnées dans `pellet_mgmt_app/migrations/`) et préserver les données existantes en production (attention aux noms historiques en base : `PelletType`, `Consomation`, `poid_sac`, `isPerte`).
+  - Dépendances Python : actuellement installées en doublon par `pip install` dans `Dockerfile` et `Jenkinsfile` (pas de `requirements.txt`). Tout ajout de paquet Python doit être synchronisé dans les deux fichiers (ou centralisé dans un `requirements.txt` utilisé par les deux).
+  - Configuration : chargée via `django-environ` depuis `.env` (runtime, ne pas y committer de secrets) et `test.env` (tests/CI). Toute nouvelle variable d'environnement requise dans `settings.py` doit aussi être ajoutée dans `test.env`.
+  - Sécurité & hébergement : déployé derrière `https://collonvillethomas.freeboxos.fr` (`CSRF_TRUSTED_ORIGINS`), formulaires POST protégés par `{% csrf_token %}`.
+
+  Direction architecturale souhaitée :
+  - Privilégier des Django `Form` / `ModelForm` et des validateurs de modèles pour toute entrée utilisateur (ne pas reproduire la lecture brute de `request.POST.get(...)`).
+  - Isoler les calculs métier (ex. agrégats de stock/consommation) dans une couche service ou des requêtes agrégées ORM plutôt que dans les vues (éviter les requêtes N+1).
+
+  Workflow Git & CI/CD (Jenkins) :
+  - Branches : développement sur des branches issues de `develop`, release sur `main` via merge depuis `develop`.
+  - Pipeline Jenkins : `python manage.py test` (SQLite via `test.env`) -> build & push Docker -> release taggée depuis le fichier `VERSION` + `latest` sur `main`.
+
+rules:
+  proposal:
+    - Rédiger en français et rester concis.
+    - Toujours préciser explicitement ce qui est hors périmètre (Out of Scope).
+    - Signaler tout impact sur le schéma PostgreSQL existant (migrations de données ou breaking changes), sur les variables d'environnement ou sur le fichier `VERSION`.
+  specs:
+    - Rédiger les descriptions et scénarios en français, tout en conservant les marqueurs OpenSpec exigés par `openspec validate --strict` (`## Purpose`, `### Requirement:`, `#### Scenario:`, `SHALL`/`MUST`, `WHEN`/`GIVEN`/`THEN`).
+    - Couvrir systématiquement les cas d'erreur et de validation métier (ex. quantités négatives ou invalides, dates manquantes, stock insuffisant, soumissions POST invalides).
+    - Formuler les comportements observables côté utilisateur/UI sans référencer de détails d'implémentation Django internes.
+  design:
+    - Adresser explicitement la compatibilité PostgreSQL 15 et SQLite (utilisé en CI/tests).
+    - Pour tout changement de modèle, documenter la stratégie de migration rétrocompatible et non-interactive (compatible avec `startContaineur.sh`).
+    - Privilégier Django Forms/validators et une couche service/agrégation ORM pour la logique métier.
+    - Mentionner toute mise à jour nécessaire de `Dockerfile`, `Jenkinsfile`, `docker-compose.yml`, `.env` et `test.env`.
+  tasks:
+    - Inclure des tâches explicites pour les migrations Django (`pellet_mgmt_app/migrations/`) dès qu'un modèle évolue.
+    - Inclure la mise à jour de `test.env` si une variable d'environnement est ajoutée, et la synchronisation de `Dockerfile` et `Jenkinsfile` si une dépendance Python est ajoutée.
+    - Accompagner chaque groupe fonctionnel de tests Django vérifiables via `python manage.py test`.
+
+operations:
+  apply:
+    guidance:
+      - Exécuter `python manage.py test` après chaque incrément significatif et s'assurer que la suite complète passe sans nécessiter PostgreSQL.
+      - Vérifier qu'aucune migration manquante ou interactive ne bloque `startContaineur.sh` (`python manage.py makemigrations --check --dry-run`).
+      - Vérifier la synchronisation des dépendances (`Dockerfile` et `Jenkinsfile`) et des variables d'environnement (`test.env`), sans jamais committer de secrets dans `.env`.
+      - Rester cohérent avec les templates Bootstrap 5 (`base.html`) et les libellés en français.
+  archive:
+    guidance:
+      - Résumer en français les capacités créées/mises à jour et le résultat de l'archivage.
+      - Rappeler si le fichier `VERSION` doit être incrémenté avant le prochain merge `develop` -> `main` (déclencheur de release Jenkins).
