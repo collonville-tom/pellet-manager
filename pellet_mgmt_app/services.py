@@ -2,15 +2,22 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Callable
 
 from django.db.models import Count
 from django.utils import timezone
 
 from pellet_mgmt_app.models import Consomation
+from pellet_mgmt_app.weather import (
+    WeatherFetchError,
+    fetch_douai_daily_mean_temperatures,
+)
 
 SEASON_START_MONTH = 9
 ROLLING_WINDOW_DAYS = 7
+
+WeatherFetcher = Callable[[date, date], dict[date, float]]
+_DEFAULT_WEATHER_FETCHER: Any = object()
 
 FRENCH_MONTHS = {
     1: "janv.",
@@ -79,46 +86,94 @@ def fetch_daily_normal_consumption_counts() -> dict[date, int]:
     return {row["date"]: row["total"] for row in rows}
 
 
+def _fetch_weather_for_seasons(
+    sorted_seasons: list[tuple[int, int]],
+    reference_today: date,
+    weather_fetcher: WeatherFetcher | None,
+) -> tuple[dict[date, float], bool]:
+    if weather_fetcher is None or not sorted_seasons:
+        return {}, False
+
+    earliest_start = date(sorted_seasons[0][0], SEASON_START_MONTH, 1) - timedelta(
+        days=ROLLING_WINDOW_DAYS - 1
+    )
+    latest_cutoff = max(
+        min(date(end_year, 8, 31), reference_today) for _, end_year in sorted_seasons
+    )
+    if earliest_start > latest_cutoff:
+        return {}, False
+
+    try:
+        temperatures = weather_fetcher(earliest_start, latest_cutoff)
+    except WeatherFetchError:
+        return {}, False
+
+    if not temperatures:
+        return {}, False
+    return temperatures, True
+
+
 def build_seasonal_consumption_data(
     daily_counts: dict[date, int],
     today: date | None = None,
+    weather_fetcher: WeatherFetcher | None = _DEFAULT_WEATHER_FETCHER,
 ) -> dict[str, Any]:
-    """Calcule les courbes de moyenne glissante sur 7 jours par saison de chauffe."""
+    """Calcule les courbes de consommation et de température moyenne (lissées sur 7 jours) par saison."""
     reference_today = today if today is not None else timezone.localdate()
+    resolved_fetcher: WeatherFetcher | None = (
+        fetch_douai_daily_mean_temperatures
+        if weather_fetcher is _DEFAULT_WEATHER_FETCHER
+        else weather_fetcher
+    )
 
     counts = {day: total for day, total in daily_counts.items() if total > 0}
     if not counts:
         return {
             "labels": list(CALENDAR_LABELS),
             "datasets": [],
+            "weather_datasets": [],
             "seasons_summary": [],
             "has_data": False,
+            "weather_available": False,
         }
 
     season_totals: dict[tuple[int, int], int] = defaultdict(int)
     for consumption_date, total in counts.items():
         season_totals[get_heating_season(consumption_date)] += total
 
+    sorted_seasons = sorted(season_totals.keys())
+    daily_temperatures, weather_available = _fetch_weather_for_seasons(
+        sorted_seasons, reference_today, resolved_fetcher
+    )
+
     datasets: list[dict[str, Any]] = []
+    weather_datasets: list[dict[str, Any]] = []
     seasons_summary: list[dict[str, Any]] = []
 
-    for index, season in enumerate(sorted(season_totals.keys())):
+    for index, season in enumerate(sorted_seasons):
         start_year, end_year = season
         season_label = format_season_label(season)
         color = SEASON_COLORS[index % len(SEASON_COLORS)]
+        season_start = date(start_year, SEASON_START_MONTH, 1)
         cutoff_date = min(date(end_year, 8, 31), reference_today)
 
         series_values: list[float | None] = []
+        weather_values: list[float | None] = []
+
         for month, day in CALENDAR_SLOTS:
             year = start_year if month >= SEASON_START_MONTH else end_year
             try:
                 current_date = date(year, month, day)
             except ValueError:
                 series_values.append(None)
+                if weather_available:
+                    weather_values.append(None)
                 continue
 
             if current_date > cutoff_date:
                 series_values.append(None)
+                if weather_available:
+                    weather_values.append(None)
                 continue
 
             window_sum = sum(
@@ -126,6 +181,36 @@ def build_seasonal_consumption_data(
                 for offset in range(ROLLING_WINDOW_DAYS)
             )
             series_values.append(round(window_sum / ROLLING_WINDOW_DAYS, 2))
+
+            if weather_available:
+                window_temps = [
+                    daily_temperatures[current_date - timedelta(days=offset)]
+                    for offset in range(ROLLING_WINDOW_DAYS)
+                    if (current_date - timedelta(days=offset)) in daily_temperatures
+                ]
+                weather_values.append(
+                    round(sum(window_temps) / len(window_temps), 2)
+                    if window_temps
+                    else None
+                )
+
+        avg_temp: float | None = None
+        if weather_available:
+            season_temps = [
+                temp_val
+                for day, temp_val in daily_temperatures.items()
+                if season_start <= day <= cutoff_date
+            ]
+            if season_temps:
+                avg_temp = round(sum(season_temps) / len(season_temps), 1)
+            weather_datasets.append(
+                {
+                    "label": season_label,
+                    "data": weather_values,
+                    "avg_temp": avg_temp,
+                    "color": color,
+                }
+            )
 
         total_bags = season_totals[season]
         datasets.append(
@@ -140,6 +225,7 @@ def build_seasonal_consumption_data(
             {
                 "label": season_label,
                 "total_bags": total_bags,
+                "avg_temp": avg_temp,
                 "color": color,
             }
         )
@@ -147,14 +233,21 @@ def build_seasonal_consumption_data(
     return {
         "labels": list(CALENDAR_LABELS),
         "datasets": datasets,
+        "weather_datasets": weather_datasets,
         "seasons_summary": seasons_summary,
         "has_data": True,
+        "weather_available": weather_available,
     }
 
 
 def get_seasonal_consumption_dashboard_data(
     today: date | None = None,
+    weather_fetcher: WeatherFetcher | None = _DEFAULT_WEATHER_FETCHER,
 ) -> dict[str, Any]:
     """Point d'entrée service pour la vue Tableau de bord."""
     daily_counts = fetch_daily_normal_consumption_counts()
-    return build_seasonal_consumption_data(daily_counts, today=today)
+    return build_seasonal_consumption_data(
+        daily_counts,
+        today=today,
+        weather_fetcher=weather_fetcher,
+    )

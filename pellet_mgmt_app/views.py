@@ -87,9 +87,11 @@ def dashboard(request):
         'chart_data': {
             'labels': dashboard_data['labels'],
             'datasets': dashboard_data['datasets'],
+            'weather_datasets': dashboard_data['weather_datasets'],
         },
         'seasons_summary': dashboard_data['seasons_summary'],
         'has_data': dashboard_data['has_data'],
+        'weather_available': dashboard_data['weather_available'],
     }
     return render(request, 'dashboard.html', context)
 
