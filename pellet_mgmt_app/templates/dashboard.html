@@ -1,0 +1,142 @@
+{% extends './base.html' %}
+
+{% block content %}
+<div class="mb-4">
+    <h1>Tableau de bord des consommations</h1>
+    <p class="text-muted mb-0">
+        Comparaison inter-saisons de chauffe (1er sept. &ndash; 31 ao&ucirc;t) en moyenne glissante sur 7 jours (sacs/jour, hors pertes).
+    </p>
+</div>
+
+{% if has_data %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div style="position: relative; height: 420px;">
+                <canvas id="seasonalConsumptionChart" aria-label="Graphique de consommation par saison de chauffe"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">
+            <h2 class="h5 mb-0">Synth&egrave;se par saison de chauffe</h2>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Saison de chauffe</th>
+                            <th>Total consomm&eacute; (sacs)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for season in seasons_summary %}
+                        <tr>
+                            <td>
+                                <span class="d-inline-block rounded-circle me-2" style="width: 12px; height: 12px; background-color: {{ season.color }};"></span>
+                                {{ season.label }}
+                            </td>
+                            <td>{{ season.total_bags }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    {{ chart_data|json_script:"seasonal-consumption-data" }}
+{% else %}
+    <div class="alert alert-info" role="alert">
+        Aucune donn&eacute;e de consommation normale n&rsquo;est disponible pour g&eacute;n&eacute;rer le graphique.
+    </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if has_data %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+    (function () {
+        const dataElement = document.getElementById('seasonal-consumption-data');
+        const canvas = document.getElementById('seasonalConsumptionChart');
+        if (!dataElement || !canvas || typeof Chart === 'undefined') {
+            return;
+        }
+
+        const payload = JSON.parse(dataElement.textContent);
+        const datasets = payload.datasets.map((series) => ({
+            label: series.label,
+            data: series.data,
+            borderColor: series.color,
+            backgroundColor: series.color,
+            borderWidth: 2,
+            tension: 0.25,
+            fill: false,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            spanGaps: true,
+        }));
+
+        new Chart(canvas, {
+            type: 'line',
+            data: {
+                labels: payload.labels,
+                datasets: datasets,
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                const value = context.parsed.y;
+                                if (value === null || value === undefined) {
+                                    return null;
+                                }
+                                return `${context.dataset.label} : ${value.toFixed(2)} sac(s)/jour`;
+                            },
+                        },
+                    },
+                },
+                scales: {
+                    x: {
+                        ticks: {
+                            autoSkip: false,
+                            maxRotation: 0,
+                            callback: function (value) {
+                                const label = this.getLabelForValue(value);
+                                if (label && label.startsWith('01 ')) {
+                                    const month = label.slice(3);
+                                    return month.charAt(0).toUpperCase() + month.slice(1);
+                                }
+                                return null;
+                            },
+                        },
+                        grid: {
+                            display: false,
+                        },
+                    },
+                    y: {
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: 'Sacs / jour (moyenne 7 j)',
+                        },
+                    },
+                },
+            },
+        });
+    })();
+</script>
+{% endif %}
+{% endblock %}

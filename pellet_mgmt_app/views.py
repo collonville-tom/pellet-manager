@@ -1,11 +1,12 @@
 from django.shortcuts import render
+from django.views.decorators.http import require_GET
 
 # Create your views here.
 from django.http import HttpResponse
-from django.shortcuts import render
 
 from pellet_mgmt_app.models import PelletType
 from pellet_mgmt_app.models import Consomation
+from pellet_mgmt_app.services import get_seasonal_consumption_dashboard_data
 
 class StockView():
 
@@ -77,6 +78,20 @@ def historique(request):
     }
 
     return render(request,'historique.html',context)
+
+
+@require_GET
+def dashboard(request):
+    dashboard_data = get_seasonal_consumption_dashboard_data()
+    context = {
+        'chart_data': {
+            'labels': dashboard_data['labels'],
+            'datasets': dashboard_data['datasets'],
+        },
+        'seasons_summary': dashboard_data['seasons_summary'],
+        'has_data': dashboard_data['has_data'],
+    }
+    return render(request, 'dashboard.html', context)
 
 
 
