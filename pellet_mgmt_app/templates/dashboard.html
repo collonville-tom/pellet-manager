@@ -23,9 +23,10 @@
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table table-striped mb-0">
+                <table class="table table-striped align-middle mb-0">
                     <thead>
                         <tr>
+                            <th>Afficher</th>
                             <th>Saison de chauffe</th>
                             <th>Total consomm&eacute; (sacs)</th>
                         </tr>
@@ -33,6 +34,19 @@
                     <tbody>
                         {% for season in seasons_summary %}
                         <tr>
+                            <td>
+                                <div class="form-check form-switch mb-0">
+                                    <input
+                                        class="form-check-input season-toggle"
+                                        type="checkbox"
+                                        role="switch"
+                                        id="season-toggle-{{ forloop.counter0 }}"
+                                        data-season-index="{{ forloop.counter0 }}"
+                                        aria-label="Afficher la saison {{ season.label }}"
+                                        checked
+                                    >
+                                </div>
+                            </td>
                             <td>
                                 <span class="d-inline-block rounded-circle me-2" style="width: 12px; height: 12px; background-color: {{ season.color }};"></span>
                                 {{ season.label }}
@@ -65,21 +79,43 @@
             return;
         }
 
+        function smoothCenteredSeries(values, halfWindow) {
+            return values.map((val, idx) => {
+                if (val === null || val === undefined) {
+                    return null;
+                }
+                let sum = 0;
+                let count = 0;
+                const start = Math.max(0, idx - halfWindow);
+                const end = Math.min(values.length - 1, idx + halfWindow);
+                for (let i = start; i <= end; i++) {
+                    const candidate = values[i];
+                    if (candidate !== null && candidate !== undefined) {
+                        sum += candidate;
+                        count += 1;
+                    }
+                }
+                return count > 0 ? Number((sum / count).toFixed(3)) : null;
+            });
+        }
+
         const payload = JSON.parse(dataElement.textContent);
         const datasets = payload.datasets.map((series) => ({
             label: series.label,
-            data: series.data,
+            data: smoothCenteredSeries(series.data, 3),
+            rawData: series.data,
             borderColor: series.color,
             backgroundColor: series.color,
             borderWidth: 2,
-            tension: 0.25,
+            cubicInterpolationMode: 'monotone',
+            tension: 0.4,
             fill: false,
             pointRadius: 0,
             pointHoverRadius: 4,
             spanGaps: true,
         }));
 
-        new Chart(canvas, {
+        const chart = new Chart(canvas, {
             type: 'line',
             data: {
                 labels: payload.labels,
@@ -95,15 +131,32 @@
                 plugins: {
                     legend: {
                         position: 'top',
+                        onClick: function (event, legendItem, legend) {
+                            const index = legendItem.datasetIndex;
+                            const targetChart = legend.chart;
+                            const nextVisible = !targetChart.isDatasetVisible(index);
+                            targetChart.setDatasetVisibility(index, nextVisible);
+                            targetChart.update();
+                            const toggle = document.querySelector(
+                                `.season-toggle[data-season-index="${index}"]`
+                            );
+                            if (toggle) {
+                                toggle.checked = nextVisible;
+                            }
+                        },
                     },
                     tooltip: {
                         callbacks: {
                             label: function (context) {
-                                const value = context.parsed.y;
-                                if (value === null || value === undefined) {
+                                const rawValue = context.dataset.rawData[context.dataIndex];
+                                const displayValue =
+                                    rawValue !== null && rawValue !== undefined
+                                        ? rawValue
+                                        : context.parsed.y;
+                                if (displayValue === null || displayValue === undefined) {
                                     return null;
                                 }
-                                return `${context.dataset.label} : ${value.toFixed(2)} sac(s)/jour`;
+                                return `${context.dataset.label} : ${displayValue.toFixed(2)} sac(s)/jour`;
                             },
                         },
                     },
@@ -135,6 +188,16 @@
                     },
                 },
             },
+        });
+
+        document.querySelectorAll('.season-toggle').forEach((toggle) => {
+            toggle.addEventListener('change', function () {
+                const index = Number(this.dataset.seasonIndex);
+                if (!Number.isNaN(index)) {
+                    chart.setDatasetVisibility(index, this.checked);
+                    chart.update();
+                }
+            });
         });
     })();
 </script>

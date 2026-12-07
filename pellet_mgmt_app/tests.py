@@ -316,4 +316,38 @@ class DashboardViewTest(TestCase):
         self.assertEqual(response.status_code, 405)
         self.assertEqual(Consomation.objects.count(), initial_count)
 
+    def test_dashboard_renders_season_visibility_toggles_and_smoothing(self):
+        """Vérifie les interrupteurs d'affichage par saison et la configuration de lissage graphique."""
+        Consomation.objects.create(
+            type=self.pellet_type,
+            date=date(2024, 11, 1),
+            isPerte=False,
+        )
+        Consomation.objects.create(
+            type=self.pellet_type,
+            date=date(2025, 11, 1),
+            isPerte=False,
+        )
+
+        response = self.client.get(reverse('dashboard'))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode('utf-8')
+
+        # Interrupteurs par saison cochés par défaut et indexés
+        self.assertContains(response, 'class="form-check-input season-toggle"')
+        self.assertContains(response, 'data-season-index="0"')
+        self.assertContains(response, 'data-season-index="1"')
+        self.assertContains(response, 'aria-label="Afficher la saison 2024-2025"')
+        self.assertContains(response, 'aria-label="Afficher la saison 2025-2026"')
+        toggles = re.findall(r'<input[^>]*class="form-check-input season-toggle"[^>]*>', html, re.DOTALL)
+        self.assertEqual(len(toggles), 2)
+        for toggle_tag in toggles:
+            self.assertIn('checked', toggle_tag)
+
+        # Lissage anti-escalier et synchronisation légende/switch
+        self.assertContains(response, 'smoothCenteredSeries')
+        self.assertContains(response, "cubicInterpolationMode: 'monotone'")
+        self.assertContains(response, 'tension: 0.4')
+        self.assertContains(response, 'setDatasetVisibility')
+
 

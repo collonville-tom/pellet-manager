@@ -17,6 +17,12 @@
 - [x] 3.1 Exécuter la suite complète `python manage.py test` et vérifier que tous les tests existants et nouveaux passent en mode SQLite (`test.env`).
 - [x] 3.2 Vérifier qu'aucune migration n'est nécessaire (`python manage.py makemigrations --check --dry-run`) et qu'aucun fichier d'infrastructure (`Dockerfile`, `Jenkinsfile`, `test.env`) ne nécessite d'ajustement.
 
+## 4. Lissage graphique et contrôle de visibilité par saison
+
+- [x] 4.1 Mettre à jour `pellet_mgmt_app/templates/dashboard.html` pour appliquer le lissage graphique anti-escalier côté rendu (passe de lissage centrée sur 7 jours sur les points non-nuls + `cubicInterpolationMode: 'monotone'` et `tension: 0.4` dans Chart.js, tout en affichant la moyenne glissante 7 jours exacte dans l'infobulle) ; vérifier la structure du script généré dans le rendu HTML.
+- [x] 4.2 Ajouter dans `pellet_mgmt_app/templates/dashboard.html` une colonne « Afficher » avec un interrupteur Bootstrap (`.season-toggle`, coché par défaut, lié par `data-season-index`) sur chaque ligne du tableau « Synthèse par saison de chauffe » et synchroniser de façon bidirectionnelle son état avec la visibilité des courbes et la légende Chart.js ; vérifier la présence des contrôles dans le rendu HTML.
+- [x] 4.3 Compléter les tests de vue dans `pellet_mgmt_app/tests.py` pour vérifier la présence des interrupteurs d'affichage par saison (cochés par défaut, indexés par saison) et de la configuration de lissage dans `dashboard.html`, puis exécuter la suite complète `python manage.py test`.
+
 ## Workflow follow-up
 
 - Vérifier visuellement le rendu du graphique en local (`./rebuild.sh` ou `python manage.py runserver`) avec des données sur plusieurs saisons.

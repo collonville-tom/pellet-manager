@@ -8,8 +8,8 @@ L'historique tabulaire actuel ne permet pas de comparer facilement la consommati
 
 - Ajout d'une nouvelle page dédiée **Tableau de bord** (`/pellet_mgmt_app/dashboard/`), accessible depuis la barre de navigation.
 - Affichage d'un graphique comparatif multi-courbes superposant les **saisons de chauffe** (du 1er septembre au 31 août, ex. `2024-2025`, `2025-2026`) sur un même axe temporel.
-- Lissage des consommations normales (`isPerte = False`, pertes exclues) par **moyenne glissante sur 7 jours** (en sacs/jour sur la fenêtre `[J-6 .. J]`).
-- Affichage d'un récapitulatif synthétique par saison (total de sacs consommés) et d'un état vide explicite lorsqu'aucune consommation normale n'est enregistrée.
+- Lissage des consommations normales (`isPerte = False`, pertes exclues) par **moyenne glissante sur 7 jours** (en sacs/jour sur la fenêtre `[J-6 .. J]`), complété par un **lissage graphique anti-escalier** des courbes superposées pour préserver la lisibilité.
+- Affichage d'un récapitulatif synthétique par saison (total de sacs consommés) intégrant un **interrupteur d'affichage par saison** permettant d'afficher ou masquer la courbe correspondante sur le graphique, ainsi qu'un état vide explicite lorsqu'aucune consommation normale n'est enregistrée.
 - Extraction du calcul des séries saisonnières dans une couche service dédiée, testable indépendamment des vues.
 - **Hors périmètre (Out of Scope)** :
   - Prise en compte ou affichage des pertes (`isPerte = True`) sur le graphique.

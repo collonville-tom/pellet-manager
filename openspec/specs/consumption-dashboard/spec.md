@@ -1,10 +1,10 @@
-# Spec Delta
+# consumption-dashboard Specification
 
 ## Purpose
 
 Fournir un tableau de bord graphique dédié permettant de comparer la consommation de granulés d'une saison de chauffe à l'autre grâce à un lissage par moyenne glissante sur 7 jours.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Accès au tableau de bord et état vide
 Le système SHALL exposer une page dédiée « Tableau de bord » sur `/pellet_mgmt_app/dashboard/`, accessible depuis un lien dans la barre de navigation globale, et afficher un message explicite lorsqu'aucune consommation normale n'est disponible.
@@ -74,3 +74,24 @@ Le système SHALL afficher sur le tableau de bord, en complément du graphique, 
 - **GIVEN** 120 consommations normales sur la saison `2024-2025` et 85 consommations normales sur la saison `2025-2026`
 - **WHEN** l'utilisateur ouvre `/pellet_mgmt_app/dashboard/`
 - **THEN** le tableau de bord affiche le libellé de chaque saison (`2024-2025`, `2025-2026`) associé à son total respectif (`120` et `85` sacs)
+
+### Requirement: Lissage graphique des courbes
+Le système SHALL appliquer un lissage graphique aux courbes tracées sur le tableau de bord afin d'éliminer le rendu en escalier lié aux consommations quotidiennes discrètes, tout en conservant la moyenne glissante sur 7 jours (en sacs/jour) comme base de calcul et en la rendant lisible au survol.
+
+#### Scenario: Rendu lissé des courbes sans marches d'escalier
+- **GIVEN** une ou plusieurs saisons contenant des consommations normales quotidiennes discrètes (0 ou 1 sac par jour)
+- **WHEN** le tableau de bord affiche le graphique multi-courbes
+- **THEN** les courbes sont tracées avec un lissage graphique continu éliminant l'effet escalier et les infobulles au survol affichent la valeur en sacs/jour
+
+### Requirement: Contrôle de visibilité des courbes par saison
+Le système SHALL fournir, sur chaque ligne du tableau de synthèse par saison de chauffe, un contrôle interactif (case à cocher ou interrupteur, activé par défaut) permettant d'afficher ou de masquer la courbe correspondante sur le graphique sans rechargement de la page, en restant synchronisé avec la légende du graphique.
+
+#### Scenario: Contrôles activés par défaut au chargement
+- **GIVEN** plusieurs saisons de chauffe affichées sur le tableau de bord
+- **WHEN** l'utilisateur ouvre `/pellet_mgmt_app/dashboard/`
+- **THEN** chaque ligne du tableau de synthèse comporte un contrôle d'affichage activé par défaut et associé à sa saison
+
+#### Scenario: Masquage et réaffichage d'une courbe depuis le tableau de synthèse
+- **GIVEN** deux saisons (`2024-2025` et `2025-2026`) affichées sur le graphique
+- **WHEN** l'utilisateur désactive puis réactive le contrôle de la saison `2024-2025` dans le tableau de synthèse
+- **THEN** la courbe `2024-2025` est immédiatement masquée puis réaffichée sur le graphique sans rechargement de page, et son état dans la légende du graphique reste synchronisé
