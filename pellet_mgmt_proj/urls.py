@@ -24,6 +24,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('pellet_mgmt_app/stock/', views.stock, name='stock'),
     path('pellet_mgmt_app/historique/', views.historique, name='historique'),
+    path('pellet_mgmt_app/dashboard/', views.dashboard, name='dashboard'),
 ]
 
 if settings.DEBUG:
