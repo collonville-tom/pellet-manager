@@ -1,0 +1,50 @@
+<div class="card shadow-sm mb-4">
+    <div class="card-header">
+        <h2 class="h5 mb-0">Synth&egrave;se par saison de chauffe</h2>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-striped align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Afficher</th>
+                        <th>Saison de chauffe</th>
+                        <th>Total consomm&eacute; (sacs)</th>
+                        <th>Temp&eacute;rature moyenne (&deg;C)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for season in seasons_summary %}
+                    <tr>
+                        <td>
+                            <div class="form-check form-switch mb-0">
+                                <input
+                                    class="form-check-input season-toggle"
+                                    type="checkbox"
+                                    role="switch"
+                                    id="season-toggle-{{ forloop.counter0 }}"
+                                    data-season-index="{{ forloop.counter0 }}"
+                                    aria-label="Afficher la saison {{ season.label }}"
+                                    checked
+                                >
+                            </div>
+                        </td>
+                        <td>
+                            <span class="d-inline-block rounded-circle me-2" style="width: 12px; height: 12px; background-color: {{ season.color }};"></span>
+                            {{ season.label }}
+                        </td>
+                        <td>{{ season.total_bags }}</td>
+                        <td>
+                            {% if season.avg_temp is not None %}
+                                {{ season.avg_temp|floatformat:1 }} &deg;C
+                            {% else %}
+                                &mdash;
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,101 @@
+from datetime import date
+
+from django.test import Client, TestCase
+from django.urls import reverse
+
+from pellet_mgmt_app.models import Consomation, PelletType
+from pellet_mgmt_app.services.stock import StockView, get_stock_summaries
+
+
+class StockLogicTest(TestCase):
+    def setUp(self):
+        self.pellet_type = PelletType.objects.create(
+            name="Test Stock",
+            quantite_initiale=10,
+        )
+        Consomation.objects.create(type=self.pellet_type, isPerte=False)
+        Consomation.objects.create(type=self.pellet_type, isPerte=False)
+        Consomation.objects.create(type=self.pellet_type, isPerte=True)
+
+    def test_stock_calculation(self):
+        """Vérifie que la logique de calcul du stock dans StockView est correcte."""
+        stock_view = StockView(self.pellet_type)
+        stock_view.update_stat()
+
+        self.assertEqual(stock_view.quantite_consomme, 2)
+        self.assertEqual(stock_view.perte, 1)
+        self.assertEqual(stock_view.quantite_restante, 7)
+
+    def test_get_stock_summaries_returns_updated_stats_for_all_types(self):
+        """Vérifie que get_stock_summaries retourne les statistiques calculées pour chaque type."""
+        second = PelletType.objects.create(name="Test Stock 2", quantite_initiale=20)
+        Consomation.objects.create(type=second, isPerte=False)
+
+        summaries = {item.name: item for item in get_stock_summaries()}
+        self.assertEqual(set(summaries.keys()), {"Test Stock", "Test Stock 2"})
+        self.assertEqual(summaries["Test Stock"].quantite_restante, 7)
+        self.assertEqual(summaries["Test Stock 2"].quantite_consomme, 1)
+        self.assertEqual(summaries["Test Stock 2"].quantite_restante, 19)
+
+
+class StockViewTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.pellet_type = PelletType.objects.create(
+            name="Pellet View Test",
+            quantite_initiale=50,
+        )
+
+    def test_stock_page_status_code(self):
+        """Vérifie que la page de stock est accessible."""
+        response = self.client.get(reverse("stock"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Pellet View Test")
+
+    def test_add_pellet_type_post(self):
+        """Vérifie l'ajout d'un type de pellet via POST."""
+        data = {
+            "nom": "Nouveau Pellet",
+            "prix": "6.00",
+            "stock": "20",
+            "poid": "15",
+            "date": "2023-10-27",
+        }
+        response = self.client.post(reverse("stock"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(PelletType.objects.filter(name="Nouveau Pellet").exists())
+
+    def test_add_pellet_type_post_persists_all_fields(self):
+        """Vérifie la persistance complète des champs lors d'un POST sur /stock/."""
+        data = {
+            "nom": "Pellet Complet",
+            "prix": "6.25",
+            "stock": "35",
+            "poid": "15.50",
+            "date": "2025-10-12",
+        }
+        response = self.client.post(reverse("stock"), data)
+        self.assertEqual(response.status_code, 200)
+
+        created = PelletType.objects.get(name="Pellet Complet")
+        self.assertEqual(float(created.prix_unite), 6.25)
+        self.assertEqual(float(created.poid_sac), 15.50)
+        self.assertEqual(created.quantite_initiale, 35)
+        self.assertEqual(created.date_achat, date(2025, 10, 12))
+        self.assertContains(response, "Pellet Complet")
+
+    def test_stock_and_historique_render_calculate_stock_counters(self):
+        """Vérifie les compteurs de stock (consommé, perte, restant) sur /stock/ et /historique/."""
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 1), isPerte=False)
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 2), isPerte=False)
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 3), isPerte=True)
+
+        for route_name in ("stock", "historique"):
+            response = self.client.get(reverse(route_name))
+            self.assertEqual(response.status_code, 200)
+            stats = [item for item in response.context["pelletType"] if item.id == self.pellet_type.id]
+            self.assertEqual(len(stats), 1)
+            self.assertEqual(stats[0].quantite_consomme, 2)
+            self.assertEqual(stats[0].perte, 1)
+            self.assertEqual(stats[0].quantite_restante, 47)
+            self.assertContains(response, "<td>47</td>", html=True)
