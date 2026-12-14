@@ -1,3 +1,35 @@
 body {
     background-color: #f8f9fa;
 }
+
+.pellet-table thead th {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #495057;
+    white-space: nowrap;
+    border-bottom-width: 1px;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+}
+
+.pellet-table tbody td {
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+}
+
+.pellet-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.pellet-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pellet-stock-badge {
+    min-width: 2.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}

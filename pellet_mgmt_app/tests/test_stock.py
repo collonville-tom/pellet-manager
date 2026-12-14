@@ -98,4 +98,81 @@ class StockViewTest(TestCase):
             self.assertEqual(stats[0].quantite_consomme, 2)
             self.assertEqual(stats[0].perte, 1)
             self.assertEqual(stats[0].quantite_restante, 47)
-            self.assertContains(response, "<td>47</td>", html=True)
+            self.assertContains(response, "Stock de granulés")
+            self.assertContains(response, "table-responsive")
+            self.assertContains(
+                response,
+                '<span class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle pellet-stock-badge">47</span>',
+                html=True,
+            )
+
+    def test_stock_summary_renders_french_headers_and_danger_badge_when_depleted(self):
+        """Vérifie les en-têtes corrigés et le badge d'alerte sur stock épuisé ou négatif."""
+        zero_lot = PelletType.objects.create(name="Lot Epuisé", quantite_initiale=1)
+        negative_lot = PelletType.objects.create(name="Lot Négatif", quantite_initiale=1)
+        Consomation.objects.create(type=zero_lot, date=date(2025, 11, 1), isPerte=False)
+        Consomation.objects.create(type=negative_lot, date=date(2025, 11, 1), isPerte=False)
+        Consomation.objects.create(type=negative_lot, date=date(2025, 11, 2), isPerte=True)
+
+        for route_name in ("stock", "historique"):
+            response = self.client.get(reverse(route_name))
+            for header in ("Type de sac", "Quantité initiale", "Quantité consommée", "Quantité restante", "Sacs perdus"):
+                self.assertContains(response, header)
+            for expected in ("0", "-1"):
+                self.assertContains(
+                    response,
+                    f'<span class="badge rounded-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle pellet-stock-badge">{expected}</span>',
+                    html=True,
+                )
+
+    def test_empty_catalog_renders_stock_and_historique(self):
+        """Vérifie les messages d'état vide sur /stock/ et /historique/ sans données."""
+        PelletType.objects.all().delete()
+        for route_name in ("stock", "historique"):
+            response = self.client.get(reverse(route_name))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["pelletType"], [])
+            self.assertContains(response, "Aucun stock de granulés n'est disponible pour le moment.")
+
+        stock_response = self.client.get(reverse("stock"))
+        self.assertContains(stock_response, "Aucun type de sac enregistré pour le moment.")
+        self.assertNotContains(stock_response, "<table")
+
+    def test_catalog_table_renders_french_headers_units_and_structure(self):
+        """Vérifie la structure, les en-têtes corrigés et les unités du catalogue sur /stock/."""
+        PelletType.objects.create(
+            name="Granulés Chêne",
+            prix_unite="6.25",
+            poid_sac="15.50",
+            date_achat=date(2025, 10, 12),
+            quantite_initiale=30,
+        )
+        response = self.client.get(reverse("stock"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Types de granulés")
+        self.assertContains(response, "<thead")
+        self.assertContains(response, "<tbody")
+        for header in ("Type de sac", "Prix unitaire", "Date d'achat", "Poids"):
+            self.assertContains(response, header)
+        self.assertContains(response, "6,25 €")
+        self.assertContains(response, "12/10/2025")
+        self.assertContains(response, "15 kg")
+        self.assertContains(response, "15,50 kg")
+
+    def test_stock_form_renders_required_inputs_and_csrf_token(self):
+        """Caractérise la présence des champs requis et du jeton CSRF sur le formulaire d'ajout."""
+        response = self.client.get(reverse("stock"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        for field_name in ("nom", "prix", "date", "poid", "stock"):
+            self.assertContains(response, f'name="{field_name}"')
+
+    def test_add_pellet_type_post_without_csrf_is_rejected(self):
+        """Caractérise le rejet HTTP 403 lorsqu'une soumission POST omet le jeton CSRF."""
+        csrf_client = Client(enforce_csrf_checks=True)
+        response = csrf_client.post(
+            reverse("stock"),
+            {"nom": "Sans CSRF", "prix": "5.00", "stock": "10", "poid": "15", "date": "2025-10-01"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(PelletType.objects.filter(name="Sans CSRF").exists())
