@@ -1,0 +1,33 @@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <h2 class="h5 mb-0">Ajouter un type de sac</h2>
+    </div>
+    <div class="card-body">
+        <form method="POST" action="{% url 'stock' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-12 col-md-4">
+                <label for="nom" class="form-label">Nom du sac</label>
+                <input id="nom" type="text" name="nom" maxlength="100" class="form-control" required>
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="prix" class="form-label">Prix unitaire (€)</label>
+                <input id="prix" type="number" name="prix" step="0.01" class="form-control" required>
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="date" class="form-label">Date d'achat</label>
+                <input id="date" type="date" name="date" class="form-control" required>
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="poid" class="form-label">Poids (kg)</label>
+                <input id="poid" type="number" name="poid" step="0.01" class="form-control" required>
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="stock" class="form-label">Stock initial</label>
+                <input id="stock" type="number" name="stock" class="form-control" required>
+            </div>
+            <div class="col-12 d-flex justify-content-end">
+                <button type="submit" class="btn btn-dark px-4">Ajouter le type de sac</button>
+            </div>
+        </form>
+    </div>
+</div>

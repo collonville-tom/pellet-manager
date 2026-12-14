@@ -1,0 +1,38 @@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0">Types de granulés</h2>
+        {% if pelletType %}
+        <span class="text-muted small">{{ pelletType|length }} lot{{ pelletType|length|pluralize }}</span>
+        {% endif %}
+    </div>
+    {% if pelletType %}
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 pellet-table">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col" class="ps-3">Type de sac</th>
+                        <th scope="col" class="text-end">Prix unitaire</th>
+                        <th scope="col" class="text-end">Date d'achat</th>
+                        <th scope="col" class="text-end pe-3">Poids</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sac in pelletType %}
+                    <tr>
+                        <td class="ps-3 fw-medium">{{ sac.name }}</td>
+                        <td class="text-end pellet-num">{{ sac.prix_unite|floatformat:2 }} €</td>
+                        <td class="text-end pellet-num text-muted">{{ sac.date_achat|date:"d/m/Y" }}</td>
+                        <td class="text-end pe-3 pellet-num">{{ sac.poid_sac|floatformat:"-2" }} kg</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% else %}
+    <div class="card-body py-4 text-center text-muted">
+        Aucun type de sac enregistré pour le moment.
+    </div>
+    {% endif %}
+</div>
