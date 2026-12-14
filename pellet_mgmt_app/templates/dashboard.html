@@ -5,14 +5,17 @@
 <div class="mb-4">
     <h1>Tableau de bord des consommations</h1>
     <p class="text-muted mb-0">
-        Comparaison inter-saisons de chauffe (1er sept. &ndash; 31 ao&ucirc;t) en moyenne glissante sur 7 jours (sacs/jour, hors pertes) et temp&eacute;ratures moyennes &agrave; Douai.
+        Comparaison inter-saisons de chauffe (1er sept. &ndash; 31 ao&ucirc;t) en moyenne glissante ajustable (sacs/jour, hors pertes) et temp&eacute;ratures moyennes &agrave; Douai (7 jours).
     </p>
 </div>
 
 {% if has_data %}
     <div class="card shadow-sm mb-4">
-        <div class="card-header">
-            <h2 class="h5 mb-0">Consommation de granul&eacute;s (moyenne glissante 7 jours)</h2>
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h5 mb-0">
+                Consommation de granul&eacute;s (<span id="consumptionWindowTitle">moyenne glissante {{ window_days }} jour{{ window_days|pluralize }}</span>)
+            </h2>
+            {% include 'partials/_consumption_window_control.html' %}
         </div>
         <div class="card-body">
             <div style="position: relative; height: 420px;">

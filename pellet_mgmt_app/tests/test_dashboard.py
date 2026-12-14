@@ -7,6 +7,12 @@ from django.contrib.staticfiles import finders
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from pellet_mgmt_app.forms import (
+    DASHBOARD_ROLLING_WINDOW_DEFAULT,
+    DASHBOARD_ROLLING_WINDOW_MAX,
+    DASHBOARD_ROLLING_WINDOW_MIN,
+    DashboardFilterForm,
+)
 from pellet_mgmt_app.models import Consomation, PelletType
 from pellet_mgmt_app.services.calendar import (
     CALENDAR_SLOTS,
@@ -18,6 +24,31 @@ from pellet_mgmt_app.services.dashboard import (
     get_seasonal_consumption_dashboard_data,
 )
 from pellet_mgmt_app.services.weather import WeatherFetchError
+
+
+class DashboardFilterFormTest(TestCase):
+    def test_defaults_when_unbound_or_empty(self):
+        """Vérifie les bornes [1..30] et la valeur par défaut 7 sans paramètre."""
+        self.assertEqual(DASHBOARD_ROLLING_WINDOW_MIN, 1)
+        self.assertEqual(DASHBOARD_ROLLING_WINDOW_MAX, 30)
+        self.assertEqual(DASHBOARD_ROLLING_WINDOW_DEFAULT, 7)
+        self.assertEqual(DashboardFilterForm().get_window_days(), 7)
+        self.assertEqual(DashboardFilterForm({}).get_window_days(), 7)
+        self.assertEqual(DashboardFilterForm({"window": ""}).get_window_days(), 7)
+
+    def test_accepts_every_window_within_bounds(self):
+        """Vérifie l'acceptation des bornes et valeurs valides de 1 à 30 jours."""
+        for value in (1, 3, 7, 12, 30):
+            form = DashboardFilterForm({"window": str(value)})
+            self.assertTrue(form.is_valid())
+            self.assertEqual(form.get_window_days(), value)
+        self.assertEqual(DashboardFilterForm({"window": " 10 "}).get_window_days(), 10)
+
+    def test_falls_back_to_default_for_invalid_or_out_of_bounds_values(self):
+        """Vérifie le repli sur 7 jours pour toute valeur invalide ou hors [1..30]."""
+        for raw_value in ("abc", "0", "-3", "31", "999", "3.5"):
+            form = DashboardFilterForm({"window": raw_value})
+            self.assertEqual(form.get_window_days(), 7)
 
 
 class SeasonalConsumptionServiceTest(TestCase):
@@ -234,6 +265,62 @@ class SeasonalConsumptionServiceTest(TestCase):
         self.assertEqual(len(result["datasets"]), 1)
         self.assertIsNone(result["seasons_summary"][0]["avg_temp"])
 
+    def test_configurable_window_bounds_and_august_continuity(self):
+        """Vérifie le calcul exact pour window_days=1, 7 et 30 (dont continuité 3 août -> 1er sept.)."""
+        daily_counts = {date(2024, 8, 3) + timedelta(days=offset): 1 for offset in range(30)}
+        daily_counts[date(2024, 9, 1)] = 3
+        sept_1_idx = CALENDAR_SLOTS.index((9, 1))
+
+        res_1 = build_seasonal_consumption_data(daily_counts, today=date(2024, 9, 5), window_days=1)
+        res_30 = build_seasonal_consumption_data(daily_counts, today=date(2024, 9, 5), window_days=30)
+        res_bad = build_seasonal_consumption_data(daily_counts, today=date(2024, 9, 5), window_days=99)
+
+        by_1 = {d["label"]: d for d in res_1["datasets"]}["2024-2025"]
+        by_30 = {d["label"]: d for d in res_30["datasets"]}["2024-2025"]
+        self.assertEqual(res_1["window_days"], 1)
+        self.assertEqual(res_30["window_days"], 30)
+        self.assertEqual(res_bad["window_days"], 7)
+        self.assertEqual(by_1["data"][sept_1_idx], 3.0)
+        self.assertEqual(by_30["data"][sept_1_idx], round(32 / 30, 2))
+        self.assertEqual(len(by_30["preamble_counts"]), 29)
+
+    def test_client_reconstruction_parity_with_leap_and_truncation(self):
+        """Vérifie que preamble_counts + daily_counts reconstruit exactement dataset['data'] pour 1, 7 et 30 j."""
+        daily_counts = {
+            date(2023, 8, 5): 2,
+            date(2024, 2, 28): 1,
+            date(2024, 2, 29): 2,
+            date(2025, 2, 28): 2,
+            date(2025, 3, 1): 1,
+        }
+        for window in (1, 7, 30):
+            result = build_seasonal_consumption_data(daily_counts, today=date(2025, 3, 1), window_days=window)
+            for dataset in result["datasets"]:
+                real_days = list(dataset["preamble_counts"])
+                reconstructed = []
+                for value in dataset["daily_counts"]:
+                    if value is None:
+                        reconstructed.append(None)
+                        continue
+                    real_days.append(value)
+                    reconstructed.append(round(sum(real_days[-window:]) / window, 2))
+                self.assertEqual(reconstructed, dataset["data"])
+
+    def test_weather_remains_fixed_at_7_days_when_consumption_window_changes(self):
+        """Vérifie que la fenêtre météo reste figée à 7 jours quelle que soit la fenêtre consommation."""
+        daily_counts = {date(2024, 2, 29): 2}
+        sample_temps = {date(2024, 2, 23) + timedelta(days=i): float(i + 2) for i in range(7)}
+        feb_29_idx = CALENDAR_SLOTS.index((2, 29))
+
+        for window in (1, 30):
+            result = build_seasonal_consumption_data(
+                daily_counts,
+                today=date(2024, 3, 1),
+                weather_fetcher=lambda start, end: sample_temps,
+                window_days=window,
+            )
+            self.assertEqual(result["weather_datasets"][0]["data"][feb_29_idx], 5.0)
+
 
 class DashboardViewTest(TestCase):
     def setUp(self):
@@ -426,7 +513,15 @@ class DashboardViewTest(TestCase):
         )
         self.assertEqual(
             set(result.keys()),
-            {"labels", "datasets", "weather_datasets", "seasons_summary", "has_data", "weather_available"},
+            {
+                "labels",
+                "datasets",
+                "weather_datasets",
+                "seasons_summary",
+                "has_data",
+                "weather_available",
+                "window_days",
+            },
         )
         self.assertEqual(
             [(d["label"], d["color"]) for d in result["datasets"]],
@@ -445,3 +540,67 @@ class DashboardViewTest(TestCase):
         self.assertContains(response, "Total consomm&eacute; (sacs)")
         for season in result["seasons_summary"]:
             self.assertContains(response, f'background-color: {season["color"]};')
+
+    def _extract_chart_payload(self, response):
+        html = response.content.decode("utf-8")
+        match = re.search(
+            r'<script id="seasonal-consumption-data" type="application/json">(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        return json.loads(match.group(1))
+
+    def test_dashboard_renders_default_window_slider_and_js_symbols(self):
+        """Vérifie le curseur 1..30 jours (défaut 7), le payload client et les fonctions JS dédiées."""
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 1), isPerte=False)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="rollingWindowSlider"')
+        self.assertContains(response, 'min="1"')
+        self.assertContains(response, 'max="30"')
+        self.assertContains(response, 'value="7"')
+        self.assertContains(response, "7 jours")
+        self.assertContains(response, "<noscript>")
+
+        payload = self._extract_chart_payload(response)
+        self.assertEqual(payload["window_days"], 7)
+        self.assertEqual(payload["window_min"], 1)
+        self.assertEqual(payload["window_max"], 30)
+        self.assertEqual(len(payload["datasets"][0]["daily_counts"]), 366)
+        self.assertEqual(len(payload["datasets"][0]["preamble_counts"]), 29)
+
+        js_path = finders.find("pellet_mgmt_app/js/dashboard.js")
+        with open(js_path, encoding="utf-8") as js_file:
+            js_source = js_file.read()
+        for symbol in ("computeRollingSeries", "resolveSmoothingHalfWindow", "updateConsumptionChartWindow", "bindWindowSlider"):
+            self.assertIn(symbol, js_source)
+
+    def test_dashboard_initializes_from_valid_window_query_param(self):
+        """Vérifie l'initialisation via ?window=12 et ?window=30 sur le contexte, le curseur et le JSON."""
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 1), isPerte=False)
+        nov_1_idx = CALENDAR_SLOTS.index((11, 1))
+        for window_val in (12, 30):
+            response = self.client.get(reverse("dashboard"), {"window": str(window_val)})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["window_days"], window_val)
+            self.assertContains(response, f'value="{window_val}"')
+            self.assertContains(response, f"{window_val} jours")
+            payload = self._extract_chart_payload(response)
+            self.assertEqual(payload["window_days"], window_val)
+            self.assertEqual(payload["datasets"][0]["data"][nov_1_idx], round(1 / window_val, 2))
+
+    def test_dashboard_invalid_window_query_params_fall_back_to_default(self):
+        """Vérifie le repli gracieux sur 7 jours en HTTP 200 pour ?window= invalide ou hors bornes."""
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 1), isPerte=False)
+        for invalid in ("abc", "0", "-2", "31", "60"):
+            response = self.client.get(reverse("dashboard"), {"window": invalid})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["window_days"], 7)
+            self.assertEqual(self._extract_chart_payload(response)["window_days"], 7)
+
+    def test_dashboard_empty_state_hides_window_slider(self):
+        """Vérifie que le curseur n'est pas affiché sur un tableau de bord vide."""
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'id="rollingWindowSlider"')

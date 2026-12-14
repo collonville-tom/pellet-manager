@@ -1,7 +1,37 @@
 (function () {
     'use strict';
 
+    function formatWindowLabel(days) {
+        return `${days} ${days > 1 ? 'jours' : 'jour'}`;
+    }
+
+    function resolveSmoothingHalfWindow(windowDays) {
+        if (windowDays <= 1) {
+            return 0;
+        }
+        return Math.min(3, Math.floor((windowDays - 1) / 2));
+    }
+
+    function computeRollingSeries(preambleCounts, dailyCounts, windowDays) {
+        const realDays = Array.isArray(preambleCounts) ? preambleCounts.slice() : [];
+        return dailyCounts.map((count) => {
+            if (count === null || count === undefined) {
+                return null;
+            }
+            realDays.push(count);
+            const start = Math.max(0, realDays.length - windowDays);
+            let sum = 0;
+            for (let i = start; i < realDays.length; i++) {
+                sum += realDays[i];
+            }
+            return Number((sum / windowDays).toFixed(2));
+        });
+    }
+
     function smoothCenteredSeries(values, halfWindow) {
+        if (halfWindow <= 0) {
+            return values.slice();
+        }
         return values.map((val, idx) => {
             if (val === null || val === undefined) {
                 return null;
@@ -20,16 +50,18 @@
         });
     }
 
-    function buildLineDatasets(rawSeriesList) {
+    function buildLineDatasets(rawSeriesList, halfWindow, tension) {
         return rawSeriesList.map((series) => ({
             label: series.label,
-            data: smoothCenteredSeries(series.data, 3),
+            data: smoothCenteredSeries(series.data, halfWindow),
             rawData: series.data,
+            dailyCounts: series.daily_counts || null,
+            preambleCounts: series.preamble_counts || null,
             borderColor: series.color,
             backgroundColor: series.color,
             borderWidth: 2,
             cubicInterpolationMode: 'monotone',
-            tension: 0.4,
+            tension: tension,
             fill: false,
             pointRadius: 0,
             pointHoverRadius: 4,
@@ -73,7 +105,10 @@
         }
         return new Chart(canvas, {
             type: 'line',
-            data: { labels: config.labels, datasets: buildLineDatasets(config.datasets) },
+            data: {
+                labels: config.labels,
+                datasets: buildLineDatasets(config.datasets, config.halfWindow, config.tension),
+            },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -116,6 +151,85 @@
         });
     }
 
+    function syncWindowUrlParam(windowDays) {
+        if (!window.history || typeof window.history.replaceState !== 'function') {
+            return;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set('window', String(windowDays));
+        window.history.replaceState(null, '', url.toString());
+    }
+
+    function updateWindowLabels(windowDays) {
+        const formatted = formatWindowLabel(windowDays);
+        const valueEl = document.getElementById('rollingWindowValue');
+        const titleEl = document.getElementById('consumptionWindowTitle');
+        if (valueEl) {
+            valueEl.textContent = formatted;
+        }
+        if (titleEl) {
+            titleEl.textContent = `moyenne glissante ${formatted}`;
+        }
+    }
+
+    function updateConsumptionChartWindow(chart, windowDays) {
+        const halfWindow = resolveSmoothingHalfWindow(windowDays);
+        const tension = windowDays <= 1 ? 0 : 0.4;
+        chart.data.datasets.forEach((dataset) => {
+            if (!Array.isArray(dataset.dailyCounts)) {
+                return;
+            }
+            const rolling = computeRollingSeries(dataset.preambleCounts, dataset.dailyCounts, windowDays);
+            dataset.rawData = rolling;
+            dataset.data = smoothCenteredSeries(rolling, halfWindow);
+            dataset.tension = tension;
+        });
+        chart.options.scales.y.title.text = `Sacs / jour (moyenne ${windowDays} j)`;
+        updateWindowLabels(windowDays);
+        chart.update('none');
+    }
+
+    function bindWindowSlider(consumptionChart, minWindow, maxWindow) {
+        const slider = document.getElementById('rollingWindowSlider');
+        if (!slider) {
+            return;
+        }
+        slider.addEventListener('input', function () {
+            const parsed = Number.parseInt(this.value, 10);
+            if (Number.isNaN(parsed) || parsed < minWindow || parsed > maxWindow) {
+                return;
+            }
+            updateConsumptionChartWindow(consumptionChart, parsed);
+            syncWindowUrlParam(parsed);
+        });
+    }
+
+    function buildConsumptionChartConfig(payload, initialWindow, onLegendClick) {
+        return {
+            labels: payload.labels,
+            datasets: payload.datasets || [],
+            halfWindow: resolveSmoothingHalfWindow(initialWindow),
+            tension: initialWindow <= 1 ? 0 : 0.4,
+            yTitle: `Sacs / jour (moyenne ${initialWindow} j)`,
+            beginAtZero: true,
+            formatValue: (v) => `${v.toFixed(2)} sac(s)/jour`,
+            onLegendClick: onLegendClick,
+        };
+    }
+
+    function buildWeatherChartConfig(payload, onLegendClick) {
+        return {
+            labels: payload.labels,
+            datasets: payload.weather_datasets,
+            halfWindow: 3,
+            tension: 0.4,
+            yTitle: 'Température (°C, moyenne 7 j)',
+            beginAtZero: false,
+            formatValue: (v) => `${v.toFixed(1)} °C`,
+            onLegendClick: onLegendClick,
+        };
+    }
+
     function initSeasonalDashboard() {
         const dataElement = document.getElementById('seasonal-consumption-data');
         const consumptionCanvas = document.getElementById('seasonalConsumptionChart');
@@ -124,28 +238,20 @@
             return;
         }
         const payload = JSON.parse(dataElement.textContent);
+        const initialWindow = payload.window_days || 7;
         const charts = [];
         const { setSeasonVisibility, onLegendClick } = createVisibilityController(charts);
 
-        charts.push(createSeasonalChart(consumptionCanvas, {
-            labels: payload.labels,
-            datasets: payload.datasets || [],
-            yTitle: 'Sacs / jour (moyenne 7 j)',
-            beginAtZero: true,
-            formatValue: (v) => `${v.toFixed(2)} sac(s)/jour`,
-            onLegendClick: onLegendClick,
-        }));
+        const consumptionChart = createSeasonalChart(
+            consumptionCanvas,
+            buildConsumptionChartConfig(payload, initialWindow, onLegendClick)
+        );
+        charts.push(consumptionChart);
         if (weatherCanvas && Array.isArray(payload.weather_datasets) && payload.weather_datasets.length > 0) {
-            charts.push(createSeasonalChart(weatherCanvas, {
-                labels: payload.labels,
-                datasets: payload.weather_datasets,
-                yTitle: 'Température (°C, moyenne 7 j)',
-                beginAtZero: false,
-                formatValue: (v) => `${v.toFixed(1)} °C`,
-                onLegendClick: onLegendClick,
-            }));
+            charts.push(createSeasonalChart(weatherCanvas, buildWeatherChartConfig(payload, onLegendClick)));
         }
         bindSeasonToggles(setSeasonVisibility);
+        bindWindowSlider(consumptionChart, payload.window_min || 1, payload.window_max || 30);
     }
 
     initSeasonalDashboard();
