@@ -1,0 +1,303 @@
+{% extends './base.html' %}
+
+{% block content %}
+<div class="mb-4">
+    <h1>Tableau de bord des consommations</h1>
+    <p class="text-muted mb-0">
+        Comparaison inter-saisons de chauffe (1er sept. &ndash; 31 ao&ucirc;t) en moyenne glissante sur 7 jours (sacs/jour, hors pertes) et temp&eacute;ratures moyennes &agrave; Douai.
+    </p>
+</div>
+
+{% if has_data %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">
+            <h2 class="h5 mb-0">Consommation de granul&eacute;s (moyenne glissante 7 jours)</h2>
+        </div>
+        <div class="card-body">
+            <div style="position: relative; height: 420px;">
+                <canvas id="seasonalConsumptionChart" aria-label="Graphique de consommation par saison de chauffe"></canvas>
+            </div>
+        </div>
+    </div>
+
+    {% if weather_available %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">
+            <h2 class="h5 mb-0">Temp&eacute;ratures moyennes &agrave; Douai (moyenne glissante 7 jours)</h2>
+        </div>
+        <div class="card-body">
+            <div style="position: relative; height: 360px;">
+                <canvas id="seasonalWeatherChart" aria-label="Graphique des temp&eacute;ratures moyennes par saison &agrave; Douai"></canvas>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-warning mb-4" role="alert">
+        Les donn&eacute;es m&eacute;t&eacute;o de Douai sont temporairement indisponibles. Les courbes de consommation restent affich&eacute;es normalement.
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">
+            <h2 class="h5 mb-0">Synth&egrave;se par saison de chauffe</h2>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-striped align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Afficher</th>
+                            <th>Saison de chauffe</th>
+                            <th>Total consomm&eacute; (sacs)</th>
+                            <th>Temp&eacute;rature moyenne (&deg;C)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for season in seasons_summary %}
+                        <tr>
+                            <td>
+                                <div class="form-check form-switch mb-0">
+                                    <input
+                                        class="form-check-input season-toggle"
+                                        type="checkbox"
+                                        role="switch"
+                                        id="season-toggle-{{ forloop.counter0 }}"
+                                        data-season-index="{{ forloop.counter0 }}"
+                                        aria-label="Afficher la saison {{ season.label }}"
+                                        checked
+                                    >
+                                </div>
+                            </td>
+                            <td>
+                                <span class="d-inline-block rounded-circle me-2" style="width: 12px; height: 12px; background-color: {{ season.color }};"></span>
+                                {{ season.label }}
+                            </td>
+                            <td>{{ season.total_bags }}</td>
+                            <td>
+                                {% if season.avg_temp is not None %}
+                                    {{ season.avg_temp|floatformat:1 }} &deg;C
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    {{ chart_data|json_script:"seasonal-consumption-data" }}
+{% else %}
+    <div class="alert alert-info" role="alert">
+        Aucune donn&eacute;e de consommation normale n&rsquo;est disponible pour g&eacute;n&eacute;rer le graphique.
+    </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if has_data %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+    (function () {
+        const dataElement = document.getElementById('seasonal-consumption-data');
+        const consumptionCanvas = document.getElementById('seasonalConsumptionChart');
+        const weatherCanvas = document.getElementById('seasonalWeatherChart');
+        if (!dataElement || !consumptionCanvas || typeof Chart === 'undefined') {
+            return;
+        }
+
+        function smoothCenteredSeries(values, halfWindow) {
+            return values.map((val, idx) => {
+                if (val === null || val === undefined) {
+                    return null;
+                }
+                let sum = 0;
+                let count = 0;
+                const start = Math.max(0, idx - halfWindow);
+                const end = Math.min(values.length - 1, idx + halfWindow);
+                for (let i = start; i <= end; i++) {
+                    const candidate = values[i];
+                    if (candidate !== null && candidate !== undefined) {
+                        sum += candidate;
+                        count += 1;
+                    }
+                }
+                return count > 0 ? Number((sum / count).toFixed(3)) : null;
+            });
+        }
+
+        function buildLineDatasets(rawSeriesList) {
+            return rawSeriesList.map((series) => ({
+                label: series.label,
+                data: smoothCenteredSeries(series.data, 3),
+                rawData: series.data,
+                borderColor: series.color,
+                backgroundColor: series.color,
+                borderWidth: 2,
+                cubicInterpolationMode: 'monotone',
+                tension: 0.4,
+                fill: false,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                spanGaps: true,
+            }));
+        }
+
+        const xScaleConfig = {
+            ticks: {
+                autoSkip: false,
+                maxRotation: 0,
+                callback: function (value) {
+                    const label = this.getLabelForValue(value);
+                    if (label && label.startsWith('01 ')) {
+                        const month = label.slice(3);
+                        return month.charAt(0).toUpperCase() + month.slice(1);
+                    }
+                    return null;
+                },
+            },
+            grid: {
+                display: false,
+            },
+        };
+
+        const payload = JSON.parse(dataElement.textContent);
+        let consumptionChart = null;
+        let weatherChart = null;
+
+        function setSeasonVisibility(index, visible) {
+            if (consumptionChart) {
+                consumptionChart.setDatasetVisibility(index, visible);
+                consumptionChart.update();
+            }
+            if (weatherChart) {
+                weatherChart.setDatasetVisibility(index, visible);
+                weatherChart.update();
+            }
+            const toggle = document.querySelector(
+                `.season-toggle[data-season-index="${index}"]`
+            );
+            if (toggle) {
+                toggle.checked = visible;
+            }
+        }
+
+        const sharedLegendOnClick = function (event, legendItem, legend) {
+            const index = legendItem.datasetIndex;
+            const nextVisible = !legend.chart.isDatasetVisible(index);
+            setSeasonVisibility(index, nextVisible);
+        };
+
+        consumptionChart = new Chart(consumptionCanvas, {
+            type: 'line',
+            data: {
+                labels: payload.labels,
+                datasets: buildLineDatasets(payload.datasets || []),
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        onClick: sharedLegendOnClick,
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                const rawValue = context.dataset.rawData[context.dataIndex];
+                                const displayValue =
+                                    rawValue !== null && rawValue !== undefined
+                                        ? rawValue
+                                        : context.parsed.y;
+                                if (displayValue === null || displayValue === undefined) {
+                                    return null;
+                                }
+                                return `${context.dataset.label} : ${displayValue.toFixed(2)} sac(s)/jour`;
+                            },
+                        },
+                    },
+                },
+                scales: {
+                    x: xScaleConfig,
+                    y: {
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: 'Sacs / jour (moyenne 7 j)',
+                        },
+                    },
+                },
+            },
+        });
+
+        if (
+            weatherCanvas &&
+            Array.isArray(payload.weather_datasets) &&
+            payload.weather_datasets.length > 0
+        ) {
+            weatherChart = new Chart(weatherCanvas, {
+                type: 'line',
+                data: {
+                    labels: payload.labels,
+                    datasets: buildLineDatasets(payload.weather_datasets),
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            onClick: sharedLegendOnClick,
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    const rawValue = context.dataset.rawData[context.dataIndex];
+                                    const displayValue =
+                                        rawValue !== null && rawValue !== undefined
+                                            ? rawValue
+                                            : context.parsed.y;
+                                    if (displayValue === null || displayValue === undefined) {
+                                        return null;
+                                    }
+                                    return `${context.dataset.label} : ${displayValue.toFixed(1)} °C`;
+                                },
+                            },
+                        },
+                    },
+                    scales: {
+                        x: xScaleConfig,
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Température (°C, moyenne 7 j)',
+                            },
+                        },
+                    },
+                },
+            });
+        }
+
+        document.querySelectorAll('.season-toggle').forEach((toggle) => {
+            toggle.addEventListener('change', function () {
+                const index = Number(this.dataset.seasonIndex);
+                if (!Number.isNaN(index)) {
+                    setSeasonVisibility(index, this.checked);
+                }
+            });
+        });
+    })();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,11 +1,16 @@
 from django.shortcuts import render
+from django.views.decorators.http import require_GET
 
 # Create your views here.
 from django.http import HttpResponse
-from django.shortcuts import render
 
+from pellet_mgmt_app.forms import HistoriquePaginationForm
 from pellet_mgmt_app.models import PelletType
 from pellet_mgmt_app.models import Consomation
+from pellet_mgmt_app.services import (
+    get_paginated_consommations,
+    get_seasonal_consumption_dashboard_data,
+)
 
 class StockView():
 
@@ -67,16 +72,46 @@ def historique(request):
 
     pelletType = [StockView(obj) for obj in PelletType.objects.all() ]
     [obj.update_stat() for obj in pelletType ]
-    
-    consommations = Consomation.objects.all().order_by("-date")
-    # possiblement definir un DTO pour consolider les données manquantes
-    # a constuire sur la base d'un service
+
+    if request.method == 'POST':
+        pagination_source = request.POST if 'page_size' in request.POST else request.GET
+        pagination_form = HistoriquePaginationForm(pagination_source)
+        page_number = 1
+    else:
+        pagination_form = HistoriquePaginationForm(request.GET)
+        page_number = pagination_form.get_page_number()
+
+    pagination = get_paginated_consommations(
+        page=page_number,
+        page_size=pagination_form.get_page_size(),
+    )
     context = {
         'pelletType': pelletType,
-        'consommations': consommations
+        'consommations': pagination['page_obj'],
+        'page_obj': pagination['page_obj'],
+        'page_range': pagination['page_range'],
+        'paginator_ellipsis': pagination['ellipsis'],
+        'page_size': pagination['page_size'],
+        'page_size_choices': pagination['page_size_choices'],
     }
 
     return render(request,'historique.html',context)
+
+
+@require_GET
+def dashboard(request):
+    dashboard_data = get_seasonal_consumption_dashboard_data()
+    context = {
+        'chart_data': {
+            'labels': dashboard_data['labels'],
+            'datasets': dashboard_data['datasets'],
+            'weather_datasets': dashboard_data['weather_datasets'],
+        },
+        'seasons_summary': dashboard_data['seasons_summary'],
+        'has_data': dashboard_data['has_data'],
+        'weather_available': dashboard_data['weather_available'],
+    }
+    return render(request, 'dashboard.html', context)
 
 
 
