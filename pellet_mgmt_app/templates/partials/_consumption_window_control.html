@@ -1,0 +1,22 @@
+<form method="GET" action="{% url 'dashboard' %}" class="d-flex flex-wrap align-items-center gap-2 mb-0">
+    <label for="rollingWindowSlider" class="form-label mb-0 small text-muted text-nowrap">
+        Fenêtre de lissage :
+    </label>
+    <input
+        id="rollingWindowSlider"
+        name="window"
+        type="range"
+        class="form-range dashboard-window-slider"
+        min="{{ window_min }}"
+        max="{{ window_max }}"
+        step="1"
+        value="{{ window_days }}"
+        aria-label="Fenêtre de moyenne glissante en jours"
+    >
+    <output id="rollingWindowValue" for="rollingWindowSlider" class="badge rounded-pill text-bg-dark dashboard-window-badge">
+        {{ window_days }} jour{{ window_days|pluralize }}
+    </output>
+    <noscript>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Appliquer</button>
+    </noscript>
+</form>
