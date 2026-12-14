@@ -5,6 +5,27 @@ from django import forms
 HISTORIQUE_PAGE_SIZE_CHOICES: tuple[int, ...] = (10, 25, 50, 100)
 HISTORIQUE_DEFAULT_PAGE_SIZE: int = 25
 
+DASHBOARD_ROLLING_WINDOW_MIN: int = 1
+DASHBOARD_ROLLING_WINDOW_MAX: int = 30
+DASHBOARD_ROLLING_WINDOW_DEFAULT: int = 7
+
+
+class DashboardFilterForm(forms.Form):
+    """Valide la fenêtre de moyenne glissante du tableau de bord avec repli gracieux."""
+
+    window = forms.IntegerField(
+        required=False,
+        min_value=DASHBOARD_ROLLING_WINDOW_MIN,
+        max_value=DASHBOARD_ROLLING_WINDOW_MAX,
+    )
+
+    def get_window_days(self) -> int:
+        """Retourne une fenêtre entière dans [1..30], ou 7 par défaut."""
+        if not self.is_bound or not self.is_valid():
+            return DASHBOARD_ROLLING_WINDOW_DEFAULT
+        value = self.cleaned_data.get("window")
+        return value if value is not None else DASHBOARD_ROLLING_WINDOW_DEFAULT
+
 
 class HistoriquePaginationForm(forms.Form):
     """Valide les paramètres de pagination de l'historique avec repli gracieux."""
