@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED 1
 
 # install dependencies
 RUN pip install --upgrade pip
-RUN pip install Django psycopg2-binary django-environ django-debug-toolbar
+RUN pip install Django psycopg2-binary django-environ django-debug-toolbar whitenoise
 
 # copy project
 RUN mkdir -p /usr/src/pellet_mgmt_proj
