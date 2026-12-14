@@ -8,26 +8,26 @@
 ## MODIFIED Requirements
 
 ### Requirement: Calcul de la moyenne glissante paramétrable
-Le système SHALL calculer, pour chaque jour `J` d'une saison de consommation affichée, la moyenne quotidienne en sacs par jour sur une fenêtre glissante paramétrable de `N` jours (`1 <= N <= 15`, `7` par défaut) couvrant `[J-(N-1) .. J]` (somme des consommations normales divisée par `N`), en arrêtant le tracé de la saison en cours à la date du jour pour ne pas tracer de valeurs futures.
+Le système SHALL calculer, pour chaque jour `J` d'une saison de consommation affichée, la moyenne quotidienne en sacs par jour sur une fenêtre glissante paramétrable de `N` jours (`1 <= N <= 30`, `7` par défaut) couvrant `[J-(N-1) .. J]` (somme des consommations normales divisée par `N`), en arrêtant le tracé de la saison en cours à la date du jour pour ne pas tracer de valeurs futures.
 
 #### Scenario: Calcul exact de la moyenne glissante sur 7 jours
 - **GIVEN** 7 consommations normales réparties sur les 7 jours consécutifs se terminant à la date `J` (par exemple 1 sac chaque jour)
 - **WHEN** le système calcule le point de courbe à la date `J` avec la fenêtre par défaut (`7` jours)
 - **THEN** la valeur calculée pour le jour `J` est égale à `1.0` sac/jour (et `0.57` sac/jour pour 4 sacs consommés sur les 7 jours)
 
-#### Scenario: Calcul aux bornes de la fenêtre paramétrable (1 jour et 15 jours)
+#### Scenario: Calcul aux bornes de la fenêtre paramétrable (1 jour et 30 jours)
 - **GIVEN** des consommations normales enregistrées sur plusieurs jours consécutifs se terminant à la date `J`
-- **WHEN** le système calcule le point de courbe à la date `J` avec une fenêtre de `1` jour puis de `15` jours
-- **THEN** pour `1` jour la valeur correspond au nombre brut de sacs consommés le jour `J`, et pour `15` jours elle vaut la somme sur `[J-14 .. J]` divisée par `15` (arrondie au centième)
+- **WHEN** le système calcule le point de courbe à la date `J` avec une fenêtre de `1` jour puis de `30` jours
+- **THEN** pour `1` jour la valeur correspond au nombre brut de sacs consommés le jour `J`, et pour `30` jours elle vaut la somme sur `[J-29 .. J]` divisée par `30` (arrondie au centième)
 
 #### Scenario: Continuité de la fenêtre en début de saison
-- **GIVEN** des consommations normales enregistrées fin août précédant le 1er septembre de l'année N (jusqu'au 18 août pour une fenêtre maximale de 15 jours)
-- **WHEN** le système calcule la valeur du 1er septembre pour la saison `N-(N+1)` avec une fenêtre de `N` jours (`1 <= N <= 15`)
-- **THEN** la fenêtre glissante `[1er sept - (N-1) jours .. 1er sept]` prend en compte les consommations de fin août dans le calcul du point du 1er septembre
+- **GIVEN** des consommations normales enregistrées en août précédant le 1er septembre de l'année N (jusqu'au 3 août pour une fenêtre maximale de 30 jours)
+- **WHEN** le système calcule la valeur du 1er septembre pour la saison `N-(N+1)` avec une fenêtre de `N` jours (`1 <= N <= 30`)
+- **THEN** la fenêtre glissante `[1er sept - (N-1) jours .. 1er sept]` prend en compte les consommations d'août dans le calcul du point du 1er septembre
 
 #### Scenario: Troncature de la saison en cours à la date du jour
 - **GIVEN** une saison en cours dont la date de fin (31 août) est postérieure à la date du jour
-- **WHEN** le système génère la courbe de cette saison quelle que soit la fenêtre choisie (`1` à `15` jours)
+- **WHEN** le système génère la courbe de cette saison quelle que soit la fenêtre choisie (`1` à `30` jours)
 - **THEN** les points postérieurs à la date du jour sont absents (`null`) et ne sont pas tracés à zéro dans le futur
 
 ### Requirement: Lissage graphique des courbes
@@ -46,12 +46,12 @@ Le système SHALL appliquer un lissage graphique adapté aux courbes tracées su
 ## ADDED Requirements
 
 ### Requirement: Contrôle interactif de la fenêtre de lissage de consommation
-Le système SHALL fournir, sur la carte du graphique de consommation lorsqu'il existe des données, un curseur interactif borné de 1 à 15 jours (défaut 7 jours) synchronisé avec le paramètre GET `?window=<N>`, permettant d'ajuster en temps réel la fenêtre de lissage du graphique de consommation seul sans recharger la page, avec repli gracieux sur 7 jours pour toute valeur invalide ou hors bornes.
+Le système SHALL fournir, sur la carte du graphique de consommation lorsqu'il existe des données, un curseur interactif borné de 1 à 30 jours (défaut 7 jours) synchronisé avec le paramètre GET `?window=<N>`, permettant d'ajuster en temps réel la fenêtre de lissage du graphique de consommation seul sans recharger la page, avec repli gracieux sur 7 jours pour toute valeur invalide ou hors bornes.
 
 #### Scenario: Affichage par défaut du curseur à 7 jours
 - **GIVEN** au moins une consommation normale enregistrée dans le système
 - **WHEN** l'utilisateur ouvre `/pellet_mgmt_app/dashboard/` sans paramètre `window`
-- **THEN** le système répond avec un statut HTTP 200 et affiche sur la carte de consommation un curseur borné de `1` à `15` positionné sur `7` jours, accompagné de son libellé de valeur courante
+- **THEN** le système répond avec un statut HTTP 200 et affiche sur la carte de consommation un curseur borné de `1` à `30` positionné sur `7` jours, accompagné de son libellé de valeur courante
 
 #### Scenario: Ajustement interactif sans rechargement ni impact sur la météo
 - **GIVEN** le tableau de bord affiché avec des données de consommation et des données météo de Douai, et une saison masquée via son interrupteur
@@ -65,7 +65,7 @@ Le système SHALL fournir, sur la carte du graphique de consommation lorsqu'il e
 
 #### Scenario: Repli gracieux pour une valeur de fenêtre invalide ou hors bornes
 - **GIVEN** au moins une consommation normale enregistrée dans le système
-- **WHEN** l'utilisateur ouvre `/pellet_mgmt_app/dashboard/` avec `?window=abc`, `?window=0`, `?window=-3` ou `?window=30`
+- **WHEN** l'utilisateur ouvre `/pellet_mgmt_app/dashboard/` avec `?window=abc`, `?window=0`, `?window=-3` ou `?window=31`
 - **THEN** le système répond avec un statut HTTP 200 et applique automatiquement la fenêtre par défaut de `7` jours sans erreur
 
 #### Scenario: Absence du curseur sur un tableau de bord vide
