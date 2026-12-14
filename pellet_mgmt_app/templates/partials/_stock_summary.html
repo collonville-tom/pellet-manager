@@ -1,0 +1,42 @@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0">Stock de granulés</h2>
+        {% if pelletType %}
+        <span class="text-muted small">{{ pelletType|length }} type{{ pelletType|length|pluralize }}</span>
+        {% endif %}
+    </div>
+    {% if pelletType %}
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 pellet-table">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col" class="ps-3">Type de sac</th>
+                        <th scope="col" class="text-end">Quantité initiale</th>
+                        <th scope="col" class="text-end">Quantité consommée</th>
+                        <th scope="col" class="text-end">Quantité restante</th>
+                        <th scope="col" class="text-end pe-3">Sacs perdus</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for stat in pelletType %}
+                    <tr>
+                        <td class="ps-3 fw-medium">{{ stat.name }}</td>
+                        <td class="text-end pellet-num">{{ stat.quantite_initiale }}</td>
+                        <td class="text-end pellet-num">{{ stat.quantite_consomme }}</td>
+                        <td class="text-end pellet-num">
+                            <span class="badge rounded-pill {% if stat.quantite_restante > 0 %}bg-success-subtle text-success-emphasis border border-success-subtle{% else %}bg-danger-subtle text-danger-emphasis border border-danger-subtle{% endif %} pellet-stock-badge">{{ stat.quantite_restante }}</span>
+                        </td>
+                        <td class="text-end pe-3 pellet-num {% if stat.perte > 0 %}text-warning-emphasis fw-medium{% else %}text-muted{% endif %}">{{ stat.perte }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% else %}
+    <div class="card-body py-4 text-center text-muted">
+        Aucun stock de granulés n'est disponible pour le moment.
+    </div>
+    {% endif %}
+</div>
