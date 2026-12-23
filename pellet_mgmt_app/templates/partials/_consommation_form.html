@@ -1,0 +1,45 @@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <h2 class="h5 mb-0">Enregistrer une consommation</h2>
+    </div>
+    <div class="card-body">
+        {% if consommation_form_errors %}
+        <div class="alert alert-danger" role="alert">
+            <ul class="mb-0 ps-3">
+                {% for error in consommation_form_errors %}
+                <li>{{ error }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+        <form method="POST" action="{% url 'historique' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="page_size" value="{{ page_size }}">
+            <div class="col-12 col-md-5">
+                <label for="type" class="form-label">Type de sac</label>
+                <select id="type" name="type" class="form-select">
+                    {% for group in pellet_type_groups %}
+                    <optgroup label="{{ group.label }}">
+                        {% for option in group.options %}
+                        <option value="{{ option.id }}"{% if option.is_depleted %} class="pellet-option-depleted"{% endif %}{% if option.id == selected_pellet_type_id %} selected{% endif %}>{{ option.label }}</option>
+                        {% endfor %}
+                    </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label for="date" class="form-label">Date de consommation</label>
+                <input id="date" type="date" name="date" value="{{ selected_date }}" class="form-control" required>
+            </div>
+            <div class="col-6 col-md-2 pb-md-2">
+                <div class="form-check">
+                    <input id="isPerte" type="checkbox" name="isPerte" value="True" class="form-check-input"{% if selected_is_perte %} checked{% endif %}>
+                    <label for="isPerte" class="form-check-label">Perte</label>
+                </div>
+            </div>
+            <div class="col-6 col-md-2 d-flex justify-content-end">
+                <button type="submit" class="btn btn-dark w-100">Consommer un sac</button>
+            </div>
+        </form>
+    </div>
+</div>

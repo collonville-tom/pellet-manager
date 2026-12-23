@@ -42,3 +42,7 @@ body {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
+
+.pellet-option-depleted {
+    color: #6c757d;
+}

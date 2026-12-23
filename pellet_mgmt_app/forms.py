@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from django import forms
 
+from pellet_mgmt_app.models import Consomation, PelletType
+
 HISTORIQUE_PAGE_SIZE_CHOICES: tuple[int, ...] = (10, 25, 50, 100)
 HISTORIQUE_DEFAULT_PAGE_SIZE: int = 25
 
@@ -66,3 +68,33 @@ class HistoriquePaginationForm(forms.Form):
         if parsed in HISTORIQUE_PAGE_SIZE_CHOICES:
             return parsed
         return HISTORIQUE_DEFAULT_PAGE_SIZE
+
+
+class ConsomationCreateForm(forms.Form):
+    """Valide l'enregistrement d'une consommation ou d'une perte de sac."""
+
+    type = forms.ModelChoiceField(
+        queryset=PelletType.objects.all(),
+        required=True,
+        error_messages={
+            "required": "Veuillez sélectionner un type de sac.",
+            "invalid_choice": "Le type de sac sélectionné est invalide ou inexistant.",
+        },
+    )
+    date = forms.DateField(
+        required=True,
+        input_formats=["%Y-%m-%d"],
+        error_messages={
+            "required": "Veuillez renseigner une date de consommation.",
+            "invalid": "La date de consommation saisie est invalide.",
+        },
+    )
+    isPerte = forms.BooleanField(required=False)
+
+    def save(self) -> Consomation:
+        """Enregistre la consommation validée en base de données."""
+        return Consomation.objects.create(
+            type=self.cleaned_data["type"],
+            date=self.cleaned_data["date"],
+            isPerte=self.cleaned_data["isPerte"],
+        )
