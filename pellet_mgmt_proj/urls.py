@@ -14,17 +14,29 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
-from django.contrib import admin
-from django.urls import path, include
 from django.conf import settings
+from django.contrib import admin
+from django.urls import include, path
+from django.views.generic import RedirectView
+
 from pellet_mgmt_app import views
 
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('pellet_mgmt_app/stock/', views.stock, name='stock'),
-    path('pellet_mgmt_app/historique/', views.historique, name='historique'),
-    path('pellet_mgmt_app/dashboard/', views.dashboard, name='dashboard'),
+    path(
+        "",
+        RedirectView.as_view(pattern_name="historique", permanent=False),
+        name="home",
+    ),
+    path(
+        "pellet_mgmt_app/",
+        RedirectView.as_view(pattern_name="historique", permanent=False),
+        name="app_home",
+    ),
+    path("admin/", admin.site.urls),
+    path("pellet_mgmt_app/stock/", views.stock, name="stock"),
+    path("pellet_mgmt_app/historique/", views.historique, name="historique"),
+    path("pellet_mgmt_app/dashboard/", views.dashboard, name="dashboard"),
 ]
 
 if settings.DEBUG:
