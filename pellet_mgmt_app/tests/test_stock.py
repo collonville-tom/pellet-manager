@@ -53,7 +53,7 @@ class StockViewTest(TestCase):
         self.assertContains(response, "Pellet View Test")
 
     def test_add_pellet_type_post(self):
-        """Vérifie l'ajout d'un type de pellet via POST."""
+        """Vérifie le pattern PRG (302), le bandeau de confirmation unique et l'absence de doublon sur /stock/."""
         data = {
             "nom": "Nouveau Pellet",
             "prix": "6.00",
@@ -61,12 +61,20 @@ class StockViewTest(TestCase):
             "poid": "15",
             "date": "2023-10-27",
         }
-        response = self.client.post(reverse("stock"), data)
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(PelletType.objects.filter(name="Nouveau Pellet").exists())
+        response = self.client.post(reverse("stock"), data, follow=True)
+        self.assertRedirects(response, reverse("stock"))
+        self.assertEqual(PelletType.objects.filter(name="Nouveau Pellet").count(), 1)
+        self.assertContains(response, "alert-success alert-dismissible")
+        self.assertContains(response, 'aria-label="Fermer"')
+        self.assertContains(response, "Type de sac ajouté.")
+
+        reload_response = self.client.get(reverse("stock"))
+        self.assertEqual(reload_response.status_code, 200)
+        self.assertNotContains(reload_response, "Type de sac ajouté.")
+        self.assertEqual(PelletType.objects.filter(name="Nouveau Pellet").count(), 1)
 
     def test_add_pellet_type_post_persists_all_fields(self):
-        """Vérifie la persistance complète des champs lors d'un POST sur /stock/."""
+        """Vérifie la persistance complète des champs et la redirection PRG lors d'un POST sur /stock/."""
         data = {
             "nom": "Pellet Complet",
             "prix": "6.25",
@@ -74,8 +82,8 @@ class StockViewTest(TestCase):
             "poid": "15.50",
             "date": "2025-10-12",
         }
-        response = self.client.post(reverse("stock"), data)
-        self.assertEqual(response.status_code, 200)
+        response = self.client.post(reverse("stock"), data, follow=True)
+        self.assertRedirects(response, reverse("stock"))
 
         created = PelletType.objects.get(name="Pellet Complet")
         self.assertEqual(float(created.prix_unite), 6.25)
@@ -83,6 +91,7 @@ class StockViewTest(TestCase):
         self.assertEqual(created.quantite_initiale, 35)
         self.assertEqual(created.date_achat, date(2025, 10, 12))
         self.assertContains(response, "Pellet Complet")
+        self.assertContains(response, "Type de sac ajouté.")
 
     def test_stock_and_historique_render_calculate_stock_counters(self):
         """Vérifie les compteurs de stock (consommé, perte, restant) sur /stock/ et /historique/."""
