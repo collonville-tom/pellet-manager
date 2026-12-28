@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, QueryDict
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 
 from pellet_mgmt_app.models import PelletType
 from pellet_mgmt_app.services.stock import get_stock_summaries
@@ -20,5 +21,7 @@ def _create_pellet_type_from_post(post_data: QueryDict) -> None:
 def stock(request: HttpRequest) -> HttpResponse:
     if request.method == "POST":
         _create_pellet_type_from_post(request.POST)
+        messages.success(request, "Type de sac ajouté.")
+        return redirect("stock")
     context = {"pelletType": get_stock_summaries()}
     return render(request, "stock.html", context)
