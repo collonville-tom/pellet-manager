@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlencode
 
+from django.contrib import messages
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 
-from pellet_mgmt_app.forms import ConsomationCreateForm, HistoriquePaginationForm
+from pellet_mgmt_app.forms import (
+    HISTORIQUE_DEFAULT_PAGE_SIZE,
+    ConsomationCreateForm,
+    HistoriquePaginationForm,
+)
+from pellet_mgmt_app.models import Consomation
 from pellet_mgmt_app.services.historique import (
     get_consumption_selector_context,
     get_paginated_consommations,
@@ -20,15 +28,33 @@ def _parse_int_or_none(value: str | None) -> int | None:
         return None
 
 
-def _handle_consommation_post(request: HttpRequest) -> ConsomationCreateForm | None:
-    """Valide et crée la consommation en POST ; retourne le formulaire invalide sinon."""
-    if request.method != "POST":
-        return None
+def _resolve_post_page_size(request: HttpRequest) -> int:
+    source = request.POST if "page_size" in request.POST else request.GET
+    return HistoriquePaginationForm(source).get_page_size()
+
+
+def _build_historique_redirect_url(page_size: int) -> str:
+    base_url = reverse("historique")
+    if page_size == HISTORIQUE_DEFAULT_PAGE_SIZE:
+        return base_url
+    return f"{base_url}?{urlencode({'page_size': page_size})}"
+
+
+def _get_consommation_success_message(entry: Consomation) -> str:
+    return "Perte enregistrée." if entry.isPerte else "Consommation enregistrée."
+
+
+def _handle_consommation_post(
+    request: HttpRequest,
+) -> tuple[HttpResponse | None, ConsomationCreateForm | None]:
+    """Traite un POST : redirige (PRG) si valide, sinon retourne le formulaire invalide."""
     form = ConsomationCreateForm(request.POST)
-    if form.is_valid():
-        form.save()
-        return None
-    return form
+    if not form.is_valid():
+        return None, form
+    entry = form.save()
+    messages.success(request, _get_consommation_success_message(entry))
+    page_size = _resolve_post_page_size(request)
+    return redirect(_build_historique_redirect_url(page_size)), None
 
 
 def _flatten_form_errors(form: ConsomationCreateForm) -> list[str]:
@@ -68,15 +94,17 @@ def _build_consommation_form_context(
 
 def _resolve_pagination_params(request: HttpRequest) -> tuple[int, int]:
     if request.method == "POST":
-        source = request.POST if "page_size" in request.POST else request.GET
-        form = HistoriquePaginationForm(source)
-        return 1, form.get_page_size()
+        return 1, _resolve_post_page_size(request)
     form = HistoriquePaginationForm(request.GET)
     return form.get_page_number(), form.get_page_size()
 
 
 def historique(request: HttpRequest) -> HttpResponse:
-    invalid_form = _handle_consommation_post(request)
+    invalid_form: ConsomationCreateForm | None = None
+    if request.method == "POST":
+        redirect_response, invalid_form = _handle_consommation_post(request)
+        if redirect_response is not None:
+            return redirect_response
     page_number, page_size = _resolve_pagination_params(request)
     stock_summaries = get_stock_summaries()
     pagination = get_paginated_consommations(page=page_number, page_size=page_size)

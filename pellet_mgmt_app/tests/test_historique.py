@@ -37,18 +37,26 @@ class HistoriqueViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_add_consommation_post(self):
-        """Vérifie l'ajout d'une consommation via POST."""
+        """Vérifie le pattern PRG (302), le bandeau de confirmation unique et l'absence de doublon."""
         data = {
             "type": self.pellet_type.id,
             "date": "2023-10-27",
             "isPerte": "",
         }
-        response = self.client.post(reverse("historique"), data)
-        self.assertEqual(response.status_code, 200)
+        response = self.client.post(reverse("historique"), data, follow=True)
+        self.assertRedirects(response, reverse("historique"))
+        self.assertEqual(Consomation.objects.filter(type=self.pellet_type).count(), 1)
+        self.assertContains(response, "alert-success alert-dismissible")
+        self.assertContains(response, 'aria-label="Fermer"')
+        self.assertContains(response, "Consommation enregistrée.")
+
+        reload_response = self.client.get(reverse("historique"))
+        self.assertEqual(reload_response.status_code, 200)
+        self.assertNotContains(reload_response, "Consommation enregistrée.")
         self.assertEqual(Consomation.objects.filter(type=self.pellet_type).count(), 1)
 
     def test_add_consommation_perte_post(self):
-        """Vérifie l'enregistrement d'une perte (isPerte=True) via POST sur /historique/."""
+        """Vérifie l'enregistrement d'une perte (isPerte=True) en PRG sur /historique/."""
         response = self.client.post(
             reverse("historique"),
             {
@@ -56,14 +64,16 @@ class HistoriqueViewTest(TestCase):
                 "date": "2025-11-20",
                 "isPerte": "True",
             },
+            follow=True,
         )
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("historique"))
         entry = Consomation.objects.get(type=self.pellet_type)
         self.assertTrue(entry.isPerte)
         self.assertEqual(entry.date, date(2025, 11, 20))
         stats = [item for item in response.context["pelletType"] if item.id == self.pellet_type.id][0]
         self.assertEqual(stats.perte, 1)
         self.assertEqual(stats.quantite_restante, 49)
+        self.assertContains(response, "Perte enregistrée.")
 
     def test_historique_form_renders_required_inputs_and_csrf_token(self):
         """Caractérise la présence du formulaire POST, des champs requis et du jeton CSRF."""
@@ -279,7 +289,7 @@ class HistoriquePaginationViewTest(TestCase):
             self.assertEqual(len(response.context["page_obj"]), 25)
 
     def test_post_returns_to_page_one_and_preserves_page_size(self):
-        """Vérifie qu'un POST revient en page 1 en HTTP 200 tout en conservant page_size=50."""
+        """Vérifie qu'un POST redirige en 302 vers la page 1 en conservant page_size=50."""
         self._create_consommations(60)
         response = self.client.post(
             f"{reverse('historique')}?page=2&page_size=50",
@@ -289,15 +299,32 @@ class HistoriquePaginationViewTest(TestCase):
                 "isPerte": "",
                 "page_size": "50",
             },
+            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, f"{reverse('historique')}?page_size=50")
         page_obj = response.context["page_obj"]
         self.assertEqual(page_obj.number, 1)
         self.assertEqual(response.context["page_size"], 50)
         self.assertEqual(page_obj.paginator.count, 61)
         self.assertEqual(len(page_obj), 50)
         self.assertEqual(page_obj[0].date, date(2026, 1, 15))
+
+    def test_post_redirects_to_clean_url_for_default_or_invalid_page_size(self):
+        """Vérifie qu'un POST avec page_size=25 ou invalide redirige vers l'URL sans query string."""
+        self._create_consommations(30)
+        for raw_size in ("25", "999", "abc"):
+            response = self.client.post(
+                reverse("historique"),
+                {
+                    "type": self.pellet_type.id,
+                    "date": "2026-01-15",
+                    "isPerte": "",
+                    "page_size": raw_size,
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response["Location"], reverse("historique"))
 
     def test_template_hides_navigation_on_empty_and_single_page(self):
         """Vérifie le masquage de la barre de navigation sur historique vide ou page unique."""
@@ -501,8 +528,9 @@ class ConsumptionFormDefaultsViewTest(TestCase):
         post_response = self.client.post(
             reverse("historique"),
             {"type": lot.id, "date": "2026-01-10", "isPerte": ""},
+            follow=True,
         )
-        self.assertEqual(post_response.status_code, 200)
+        self.assertRedirects(post_response, reverse("historique"))
         self.assertEqual(Consomation.objects.get().date, date(2026, 1, 10))
         self.assertEqual(post_response.context["selected_date"], "2026-01-15")
         self.assertContains(post_response, 'value="2026-01-15"')
@@ -548,8 +576,9 @@ class ConsumptionFormDefaultsViewTest(TestCase):
         response = self.client.post(
             reverse("historique"),
             {"type": lot_a.id, "date": "2026-01-15", "isPerte": ""},
+            follow=True,
         )
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("historique"))
         self.assertEqual(response.context["selected_pellet_type_id"], lot_b.id)
         self.assertContains(
             response,
@@ -558,20 +587,22 @@ class ConsumptionFormDefaultsViewTest(TestCase):
         )
 
     def test_allows_submitting_consumption_on_depleted_lot(self):
-        """Permet d'enregistrer une consommation sur un lot déjà épuisé (stock passe à -1)."""
+        """Permet d'enregistrer une consommation sur un lot déjà épuisé (stock passe à -1) en PRG."""
         lot = PelletType.objects.create(name="Lot Epuisé", date_achat=date(2025, 9, 1), quantite_initiale=0)
 
         response = self.client.post(
             reverse("historique"),
             {"type": lot.id, "date": "2026-01-15", "isPerte": ""},
+            follow=True,
         )
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("historique"))
         self.assertEqual(Consomation.objects.filter(type=lot).count(), 1)
         stats = [item for item in response.context["pelletType"] if item.id == lot.id][0]
         self.assertEqual(stats.quantite_restante, -1)
+        self.assertContains(response, "Consommation enregistrée.")
 
     def test_rejects_invalid_post_submissions_gracefully_with_french_errors(self):
-        """Rejette les soumissions sans date/type valide en HTTP 200 avec message en français."""
+        """Rejette les soumissions sans date/type valide en HTTP 200 sans redirection ni bandeau flash."""
         lot = PelletType.objects.create(name="Lot Test", date_achat=date(2025, 10, 1), quantite_initiale=5)
 
         missing_date = self.client.post(
@@ -581,6 +612,7 @@ class ConsumptionFormDefaultsViewTest(TestCase):
         self.assertEqual(missing_date.status_code, 200)
         self.assertEqual(Consomation.objects.count(), 0)
         self.assertContains(missing_date, "Veuillez renseigner une date de consommation.")
+        self.assertNotContains(missing_date, "alert-success")
 
         invalid_type = self.client.post(
             reverse("historique"),
@@ -589,6 +621,7 @@ class ConsumptionFormDefaultsViewTest(TestCase):
         self.assertEqual(invalid_type.status_code, 200)
         self.assertEqual(Consomation.objects.count(), 0)
         self.assertContains(invalid_type, "Le type de sac sélectionné est invalide ou inexistant.")
+        self.assertNotContains(invalid_type, "alert-success")
 
     def test_empty_catalog_renders_without_error_and_without_selected_option(self):
         """Catalogue vide : répond HTTP 200 sans erreur ni option sélectionnée."""
