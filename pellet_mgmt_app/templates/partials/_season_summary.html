@@ -31,7 +31,12 @@
                         </td>
                         <td>
                             <span class="d-inline-block rounded-circle me-2" style="width: 12px; height: 12px; background-color: {{ season.color }};"></span>
-                            {{ season.label }}
+                            {% if season.is_current %}
+                                <strong>{{ season.label }}</strong>
+                                <span class="badge text-bg-dark ms-2">En cours</span>
+                            {% else %}
+                                {{ season.label }}
+                            {% endif %}
                         </td>
                         <td>{{ season.total_bags }}</td>
                         <td>
