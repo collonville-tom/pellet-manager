@@ -190,6 +190,7 @@ def _compute_season_series(
 def _build_weather_season_entry(
     label: str,
     color: str,
+    is_current: bool,
     weather_values: list[float | None],
     ctx: _DashboardBuildContext,
     season_start: date,
@@ -198,8 +199,35 @@ def _build_weather_season_entry(
     if not ctx.weather_available:
         return None, None
     avg_temp = _compute_season_average_temperature(ctx.daily_temperatures, season_start, cutoff_date)
-    weather_dataset = {"label": label, "data": weather_values, "avg_temp": avg_temp, "color": color}
+    weather_dataset = {
+        "label": label,
+        "data": weather_values,
+        "avg_temp": avg_temp,
+        "color": color,
+        "is_current": is_current,
+    }
     return weather_dataset, avg_temp
+
+
+def _build_consumption_dataset(
+    label: str,
+    color: str,
+    is_current: bool,
+    series_values: list[float | None],
+    daily_counts: list[int | None],
+    total_bags: int,
+    ctx: _DashboardBuildContext,
+    season_start: date,
+) -> dict[str, Any]:
+    return {
+        "label": label,
+        "data": series_values,
+        "daily_counts": daily_counts,
+        "preamble_counts": _build_preamble_counts(ctx.counts, season_start),
+        "total_bags": total_bags,
+        "color": color,
+        "is_current": is_current,
+    }
 
 
 def _build_single_season_payload(
@@ -211,21 +239,17 @@ def _build_single_season_payload(
     start_year, end_year = season
     label = format_season_label(season)
     color = SEASON_COLORS[index % len(SEASON_COLORS)]
+    is_current = season == get_heating_season(ctx.reference_today)
     cutoff_date = min(date(end_year, 8, 31), ctx.reference_today)
     season_start = date(start_year, SEASON_START_MONTH, 1)
     series_values, daily_counts, weather_values = _compute_season_series(season, ctx, cutoff_date)
     weather_dataset, avg_temp = _build_weather_season_entry(
-        label, color, weather_values, ctx, season_start, cutoff_date
+        label, color, is_current, weather_values, ctx, season_start, cutoff_date
     )
-    dataset = {
-        "label": label,
-        "data": series_values,
-        "daily_counts": daily_counts,
-        "preamble_counts": _build_preamble_counts(ctx.counts, season_start),
-        "total_bags": total_bags,
-        "color": color,
-    }
-    summary = {"label": label, "total_bags": total_bags, "avg_temp": avg_temp, "color": color}
+    dataset = _build_consumption_dataset(
+        label, color, is_current, series_values, daily_counts, total_bags, ctx, season_start
+    )
+    summary = {"label": label, "total_bags": total_bags, "avg_temp": avg_temp, "color": color, "is_current": is_current}
     return dataset, weather_dataset, summary
 
 

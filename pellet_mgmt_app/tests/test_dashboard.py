@@ -321,6 +321,32 @@ class SeasonalConsumptionServiceTest(TestCase):
             )
             self.assertEqual(result["weather_datasets"][0]["data"][feb_29_idx], 5.0)
 
+    def test_marks_only_current_heating_season_across_datasets_weather_and_summary(self):
+        """Marque uniquement la saison de chauffe en cours avec is_current=True sur les 3 structures."""
+        daily_counts = {date(2024, 11, 10): 1, date(2025, 11, 10): 2}
+        result = build_seasonal_consumption_data(
+            daily_counts,
+            today=date(2026, 1, 15),
+            weather_fetcher=lambda start, end: {date(2024, 11, 10): 9.0, date(2025, 11, 10): 7.5},
+        )
+        expected = [("2024-2025", False), ("2025-2026", True)]
+        self.assertEqual([(d["label"], d["is_current"]) for d in result["datasets"]], expected)
+        self.assertEqual([(w["label"], w["is_current"]) for w in result["weather_datasets"]], expected)
+        self.assertEqual([(s["label"], s["is_current"]) for s in result["seasons_summary"]], expected)
+
+    def test_marks_no_season_as_current_when_current_calendar_season_has_no_data(self):
+        """Laisse is_current=False partout lorsque la saison calendaire en cours n'a pas encore de données."""
+        daily_counts = {date(2024, 11, 10): 1, date(2025, 11, 10): 2}
+        result = build_seasonal_consumption_data(
+            daily_counts,
+            today=date(2026, 9, 5),
+            weather_fetcher=lambda start, end: {date(2024, 11, 10): 9.0, date(2025, 11, 10): 7.5},
+        )
+        expected = [("2024-2025", False), ("2025-2026", False)]
+        self.assertEqual([(d["label"], d["is_current"]) for d in result["datasets"]], expected)
+        self.assertEqual([(w["label"], w["is_current"]) for w in result["weather_datasets"]], expected)
+        self.assertEqual([(s["label"], s["is_current"]) for s in result["seasons_summary"]], expected)
+
 
 class DashboardViewTest(TestCase):
     def setUp(self):
@@ -604,3 +630,39 @@ class DashboardViewTest(TestCase):
         response = self.client.get(reverse("dashboard"))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'id="rollingWindowSlider"')
+
+    @patch("pellet_mgmt_app.services.dashboard.timezone.localdate", return_value=date(2026, 1, 15))
+    def test_dashboard_highlights_current_season_badge_payload_and_solid_line_js(self, _mock_today):
+        """Vérifie is_current dans le JSON, le badge En cours unique et le style traits pleins JS."""
+        Consomation.objects.create(type=self.pellet_type, date=date(2024, 11, 1), isPerte=False)
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 1), isPerte=False)
+
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        payload = self._extract_chart_payload(response)
+        expected = [("2024-2025", False), ("2025-2026", True)]
+        self.assertEqual([(d["label"], d["is_current"]) for d in payload["datasets"]], expected)
+        self.assertEqual([(w["label"], w["is_current"]) for w in payload["weather_datasets"]], expected)
+        self.assertContains(response, "<strong>2025-2026</strong>", html=True)
+        self.assertNotContains(response, "<strong>2024-2025</strong>", html=True)
+        self.assertContains(response, '<span class="badge text-bg-dark ms-2">En cours</span>', count=1, html=True)
+
+        js_path = finders.find("pellet_mgmt_app/js/dashboard.js")
+        with open(js_path, encoding="utf-8") as js_file:
+            js_source = js_file.read()
+        for symbol in ("hexToRgba", "resolveSeriesStyle", "PAST_SEASON_ALPHA", "CURRENT_SEASON_WIDTH", "PAST_SEASON_WIDTH", "order: style.order"):
+            self.assertIn(symbol, js_source)
+        self.assertNotIn("borderDash", js_source)
+
+    @patch("pellet_mgmt_app.services.dashboard.timezone.localdate", return_value=date(2026, 9, 5))
+    def test_dashboard_hides_current_badge_when_current_season_is_empty(self, _mock_today):
+        """Vérifie l'absence du badge En cours et is_current=False si la saison courante est vide."""
+        Consomation.objects.create(type=self.pellet_type, date=date(2024, 11, 1), isPerte=False)
+        Consomation.objects.create(type=self.pellet_type, date=date(2025, 11, 1), isPerte=False)
+
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        payload = self._extract_chart_payload(response)
+        self.assertTrue(all(not d["is_current"] for d in payload["datasets"]))
+        self.assertTrue(all(not w["is_current"] for w in payload["weather_datasets"]))
+        self.assertNotContains(response, "En cours")

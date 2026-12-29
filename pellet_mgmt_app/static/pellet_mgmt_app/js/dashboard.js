@@ -50,23 +50,57 @@
         });
     }
 
+    const CURRENT_SEASON_WIDTH = 3.5;
+    const PAST_SEASON_WIDTH = 1.75;
+    const DEFAULT_SEASON_WIDTH = 2;
+    const PAST_SEASON_ALPHA = 0.35;
+
+    function hexToRgba(hexColor, alpha) {
+        if (typeof hexColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hexColor)) {
+            return hexColor;
+        }
+        const r = Number.parseInt(hexColor.slice(1, 3), 16);
+        const g = Number.parseInt(hexColor.slice(3, 5), 16);
+        const b = Number.parseInt(hexColor.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function resolveSeriesStyle(series, hasCurrentSeason) {
+        if (!hasCurrentSeason) {
+            return { color: series.color, borderWidth: DEFAULT_SEASON_WIDTH, order: 1 };
+        }
+        if (series.is_current) {
+            return { color: series.color, borderWidth: CURRENT_SEASON_WIDTH, order: 0 };
+        }
+        return {
+            color: hexToRgba(series.color, PAST_SEASON_ALPHA),
+            borderWidth: PAST_SEASON_WIDTH,
+            order: 1,
+        };
+    }
+
     function buildLineDatasets(rawSeriesList, halfWindow, tension) {
-        return rawSeriesList.map((series) => ({
-            label: series.label,
-            data: smoothCenteredSeries(series.data, halfWindow),
-            rawData: series.data,
-            dailyCounts: series.daily_counts || null,
-            preambleCounts: series.preamble_counts || null,
-            borderColor: series.color,
-            backgroundColor: series.color,
-            borderWidth: 2,
-            cubicInterpolationMode: 'monotone',
-            tension: tension,
-            fill: false,
-            pointRadius: 0,
-            pointHoverRadius: 4,
-            spanGaps: true,
-        }));
+        const hasCurrentSeason = rawSeriesList.some((series) => Boolean(series.is_current));
+        return rawSeriesList.map((series) => {
+            const style = resolveSeriesStyle(series, hasCurrentSeason);
+            return {
+                label: series.label,
+                data: smoothCenteredSeries(series.data, halfWindow),
+                rawData: series.data,
+                dailyCounts: series.daily_counts || null,
+                preambleCounts: series.preamble_counts || null,
+                borderColor: style.color,
+                backgroundColor: style.color,
+                borderWidth: style.borderWidth,
+                order: style.order,
+                cubicInterpolationMode: 'monotone',
+                tension: tension,
+                fill: false,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                spanGaps: true,
+            };
+        });
     }
 
     function buildXScaleConfig() {
