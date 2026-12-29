@@ -12,6 +12,7 @@ from pellet_mgmt_app.forms import (
     HISTORIQUE_DEFAULT_PAGE_SIZE,
     ConsomationCreateForm,
     HistoriquePaginationForm,
+    flatten_form_errors,
 )
 from pellet_mgmt_app.models import Consomation
 from pellet_mgmt_app.services.historique import (
@@ -57,14 +58,6 @@ def _handle_consommation_post(
     return redirect(_build_historique_redirect_url(page_size)), None
 
 
-def _flatten_form_errors(form: ConsomationCreateForm) -> list[str]:
-    return [
-        message
-        for field_errors in form.errors.values()
-        for message in field_errors
-    ]
-
-
 def _is_checkbox_checked(value: str | None) -> bool:
     return str(value or "").strip().lower() in {"true", "on", "1"}
 
@@ -88,7 +81,7 @@ def _build_consommation_form_context(
         "selected_pellet_type_id": _parse_int_or_none(invalid_form.data.get("type")),
         "selected_date": str(invalid_form.data.get("date", "")),
         "selected_is_perte": _is_checkbox_checked(invalid_form.data.get("isPerte")),
-        "consommation_form_errors": _flatten_form_errors(invalid_form),
+        "consommation_form_errors": flatten_form_errors(invalid_form),
     }
 
 
